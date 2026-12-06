@@ -15,7 +15,6 @@
 flowchart LR
     User((Người dùng))
     HW((Thiết bị<br/>phần cứng))
-    SYS((Hệ thống<br/>Backend))
 
     UC1([UC01 - Đăng nhập / Đăng ký])
     UC2([UC02 - Xem Dashboard thời gian thực])
@@ -23,7 +22,6 @@ flowchart LR
     UC4([UC04 - Xem dữ liệu cảm biến])
     UC5([UC05 - Xem lịch sử hành động])
     UC6([UC06 - Quản lý hồ sơ & danh sách thiết bị])
-    UC7([UC07 - Cảnh báo & tự xử lý khi vượt ngưỡng *bonus])
 
     User --- UC1
     User --- UC2
@@ -34,9 +32,6 @@ flowchart LR
     UC3 -.gửi lệnh MQTT.-> HW
     HW -.publish dữ liệu cảm biến.-> UC4
     HW -.publish trạng thái.-> UC2
-    SYS --- UC7
-    UC7 -.tự động gửi lệnh MQTT.-> HW
-    UC7 -.cảnh báo realtime.-> User
 ```
 
 > Ghi chú: đây là bản mermaid dùng để xem trước nhanh. Khi nộp báo cáo, vẽ lại bằng ký hiệu UML Use Case chuẩn (oval/actor) trong draw.io hoặc StarUML cho đúng quy cách, nội dung giữ nguyên như mô tả bên dưới.
@@ -127,20 +122,6 @@ flowchart LR
 
 ---
 
-### UC07 — Cảnh báo & tự động xử lý khi cảm biến vượt ngưỡng (bonus)
-
-| Thuộc tính | Nội dung |
-|---|---|
-| **Mã Use Case** | UC07 |
-| **Tác nhân chính** | Hệ thống (Backend); **Tác nhân phụ**: Người dùng, Thiết bị phần cứng |
-| **Mô tả** | Backend tự động phát hiện khi nhiệt độ vượt ngưỡng an toàn (mặc định 32°C), phát cảnh báo thời gian thực xuống giao diện và tự động bật thiết bị "Điều hòa" để xử lý mà không cần người dùng thao tác. |
-| **Điều kiện tiên quyết** | Ngưỡng cảnh báo đã được cấu hình trong Backend (`ACTION_TIMEOUT_MS`, `TEMP_ALERT_THRESHOLD` trong `.env`); Frontend đang mở kết nối Socket.io. |
-| **Luồng sự kiện chính** | 1. Backend nhận message `home/sensor/1/data` (nhiệt độ) từ MQTT.<br>2. Backend lưu giá trị vào bảng `DataSensor` như bình thường.<br>3. Backend so sánh giá trị với ngưỡng cấu hình; nếu vượt ngưỡng và thiết bị "Điều hòa" đang `OFF` → chuyển sang bước 4.<br>4. Backend tự tạo bản ghi `ActionHistory` với `triggered_by = 'system'`, `status = 'pending'`.<br>5. Backend publish lệnh `ON` xuống `home/device/3/set` (không cần người dùng bấm nút).<br>6. Hardware bật LED "Điều hòa", publish lại trạng thái thật.<br>7. Backend cập nhật `ActionHistory.status = success`, `Device.current_state = ON`.<br>8. Backend emit sự kiện Socket.io `alert:threshold` kèm `device:update` để Frontend hiển thị cảnh báo đỏ và cập nhật nút Điều hòa sang ON. |
-| **Luồng thay thế** | 3a. Nếu thiết bị "Điều hòa" đã đang `ON` sẵn → chỉ phát cảnh báo (bước 8), không tạo lệnh điều khiển mới.<br>6a. Nếu Hardware không phản hồi → hành động tự động này cũng tuân theo cơ chế timeout như UC03. |
-| **Hậu điều kiện** | Người dùng được cảnh báo kịp thời và hệ thống tự xử lý sự cố nhiệt độ cao mà không cần chờ thao tác thủ công; bản ghi `ActionHistory` phân biệt rõ hành động do người dùng hay do hệ thống tự kích hoạt (cột `triggered_by`). |
-
----
-
 ### 3. Bảng tổng hợp Use Case ↔ Chức năng ↔ API
 
 | Use Case | Trang Frontend | API chính |
@@ -151,4 +132,3 @@ flowchart LR
 | UC04 | Data Sensor | `GET /api/sensors` |
 | UC05 | Action History | `GET /api/actions` |
 | UC06 | Profile | `GET /api/users/me`, `PUT /api/users/me` |
-| UC07 | Dashboard (cảnh báo tự động) | Socket.io event `alert:threshold`, `device:update` |

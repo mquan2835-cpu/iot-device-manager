@@ -5,15 +5,13 @@ import Layout from '../components/Layout';
 import CopyButton from '../components/CopyButton';
 import Pagination from '../components/Pagination';
 import { formatTime, isValidTimeQuery, TIME_PLACEHOLDER, TIME_ERROR } from '../utils/time';
-import { DEMO } from '../api/mock';
 
 // 4 trường được phép tìm kiếm + chữ gợi ý trong ô search tương ứng
 const FIELDS = {
   temperature: { label: 'Nhiệt độ', unit: '°C', placeholder: 'Nhập giá trị nhiệt độ (°C), vd: 28 hoặc 28.5', numeric: true },
   humidity: { label: 'Độ ẩm', unit: '%', placeholder: 'Nhập giá trị độ ẩm (%), vd: 60', numeric: true },
   light: { label: 'Ánh sáng', unit: 'lux', placeholder: 'Nhập giá trị ánh sáng (lux), vd: 120', numeric: true },
-  // Bụi mịn chỉ có ở chế độ demo (npm run demo)
-  ...(DEMO ? { dust: { label: 'Bụi mịn', unit: 'µg/m³', placeholder: 'Nhập giá trị bụi mịn (µg/m³), vd: 35', numeric: true } } : {}),
+  random: { label: 'Ngẫu nhiên', unit: '', placeholder: 'Nhập giá trị ngẫu nhiên (0 - 100), vd: 57', numeric: true },
   time: { label: 'Thời gian', unit: '', placeholder: TIME_PLACEHOLDER, numeric: false },
 };
 
@@ -113,7 +111,7 @@ export default function DataSensor() {
         <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 4 }}>Chi tiết dữ liệu</div>
         <table>
           <thead>
-            <tr><th>STT</th><th>Nhiệt độ (°C)</th><th>Độ ẩm (%)</th><th>Ánh sáng (lux)</th>{DEMO && <th>Bụi mịn (µg/m³)</th>}<th>Thời gian</th></tr>
+            <tr><th>STT</th><th>Nhiệt độ (°C)</th><th>Độ ẩm (%)</th><th>Ánh sáng (lux)</th><th>Ngẫu nhiên</th><th>Thời gian</th></tr>
           </thead>
           <tbody>
             {rows.map((r, i) => (
@@ -122,7 +120,7 @@ export default function DataSensor() {
                 <td><span className="tag" style={{ background: '#FEE2E2', color: '#DC2626' }}>{show(r.temperature)}</span></td>
                 <td><span className="tag" style={{ background: '#DBEAFE', color: '#1D4ED8' }}>{show(r.humidity)}</span></td>
                 <td><span className="tag" style={{ background: '#FEF3C7', color: '#B45309' }}>{show(r.light, 0)}</span></td>
-                {DEMO && <td><span className="tag" style={{ background: '#EDE9FE', color: '#6D28D9' }}>{show(r.dust, 0)}</span></td>}
+                <td><span className="tag" style={{ background: '#EDE9FE', color: '#6D28D9' }}>{show(r.random, 0)}</span></td>
                 <td>
                   <span className="time-cell">{formatTime(r.recorded_at)}<CopyButton text={formatTime(r.recorded_at)} /></span>
                 </td>

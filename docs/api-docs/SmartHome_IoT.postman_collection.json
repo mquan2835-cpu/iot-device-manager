@@ -1,0 +1,1387 @@
+{
+  "info": {
+    "_postman_id": "3ce5a222-961f-4362-9e15-da983203c879",
+    "name": "SmartHome IoT - Đỗ Minh Quân (B23DCAT246)",
+    "description": "Bộ request cho toàn bộ API của hệ thống IoT giám sát và điều khiển thiết bị.\n\nCách dùng:\n1. Chạy Backend (npm start), MySQL, Mosquitto, cắm board.\n2. Chạy request 'Đăng nhập' trong thư mục 0. Xác thực trước - token tự lưu vào biến {{token}}.\n3. Chạy các request khác (đều dùng Bearer {{token}} kế thừa từ collection).\n\nBiến: baseUrl = http://localhost:3000/api (đổi nếu Backend chạy cổng khác).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000/api"
+    },
+    {
+      "key": "token",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Kiểm tra Backend",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Backend có đang chạy không. Không cần token.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. Xác thực",
+      "item": [
+        {
+          "name": "Đăng nhập (chạy trước tiên - tự lưu token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Đăng nhập bằng tài khoản mặc định. Script ở tab Scripts tự lưu token vào biến {{token}} để mọi request khác dùng.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"quan@example.com\",\n  \"password\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "if (data.token) { pm.collectionVariables.set('token', data.token); console.log('Đã lưu token mới'); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Đăng nhập sai mật khẩu (mong đợi 401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Kiểm thử lỗi: sai mật khẩu.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"quan@example.com\",\n  \"password\": \"sai_mat_khau\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Đăng ký tài khoản mới",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Tạo tài khoản vai trò user. Đổi email mỗi lần chạy, trùng email sẽ trả 409.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"full_name\": \"Người dùng thử\",\n  \"email\": \"test{{$randomInt}}@example.com\",\n  \"password\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Gọi API khi thiếu token (mong đợi 401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/devices",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "devices"
+              ]
+            },
+            "description": "Kiểm thử bảo vệ API: không gửi token.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Tài khoản",
+      "item": [
+        {
+          "name": "Xem thông tin tài khoản",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "me"
+              ]
+            },
+            "description": "Thông tin người dùng đang đăng nhập."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Đổi họ tên",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "me"
+              ]
+            },
+            "description": "Sửa họ tên hiển thị.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"full_name\": \"Đỗ Minh Quân\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Thiết bị - xem trạng thái",
+      "item": [
+        {
+          "name": "Danh sách thiết bị",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/devices",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "devices"
+              ]
+            },
+            "description": "4 thiết bị và trạng thái board đã xác nhận gần nhất (current_state)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Điều khiển thiết bị (bật / tắt)",
+      "item": [
+        {
+          "name": "Bật/Tắt Đèn phòng khách (id 1)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Bấm Send = ĐẢO trạng thái thiết bị id 1: đang ON thì gửi OFF, đang OFF thì gửi ON",
+                  "const deviceId = 1;",
+                  "pm.sendRequest({",
+                  "  url: pm.collectionVariables.get('baseUrl') + '/devices',",
+                  "  method: 'GET',",
+                  "  header: { Authorization: 'Bearer ' + pm.collectionVariables.get('token') }",
+                  "}, (err, res) => {",
+                  "  let action = 'ON';",
+                  "  if (!err && res.code === 200) {",
+                  "    const d = res.json().find((x) => x.id === deviceId);",
+                  "    if (d && d.current_state === 'ON') action = 'OFF';",
+                  "  }",
+                  "  pm.variables.set('action', action);",
+                  "  console.log(`Thiết bị ${deviceId}: gửi lệnh ${action}`);",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 202', () => pm.response.to.have.status(202));",
+                  "pm.test('Đã gửi lệnh ' + pm.variables.get('action'), () => true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"{{action}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/devices/1/action",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "devices",
+                "1",
+                "action"
+              ]
+            },
+            "description": "Mỗi lần bấm Send sẽ đảo trạng thái Đèn phòng khách: script (tab Scripts → Pre-request) hỏi GET /devices xem đang ON hay OFF rồi gửi lệnh ngược lại. Trả 202 ngay; kết quả thật xem ở thư mục 'Lịch sử điều khiển'."
+          }
+        },
+        {
+          "name": "Bật/Tắt Quạt phòng khách (id 2)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Bấm Send = ĐẢO trạng thái thiết bị id 2: đang ON thì gửi OFF, đang OFF thì gửi ON",
+                  "const deviceId = 2;",
+                  "pm.sendRequest({",
+                  "  url: pm.collectionVariables.get('baseUrl') + '/devices',",
+                  "  method: 'GET',",
+                  "  header: { Authorization: 'Bearer ' + pm.collectionVariables.get('token') }",
+                  "}, (err, res) => {",
+                  "  let action = 'ON';",
+                  "  if (!err && res.code === 200) {",
+                  "    const d = res.json().find((x) => x.id === deviceId);",
+                  "    if (d && d.current_state === 'ON') action = 'OFF';",
+                  "  }",
+                  "  pm.variables.set('action', action);",
+                  "  console.log(`Thiết bị ${deviceId}: gửi lệnh ${action}`);",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 202', () => pm.response.to.have.status(202));",
+                  "pm.test('Đã gửi lệnh ' + pm.variables.get('action'), () => true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"{{action}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/devices/2/action",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "devices",
+                "2",
+                "action"
+              ]
+            },
+            "description": "Mỗi lần bấm Send sẽ đảo trạng thái Quạt phòng khách: script (tab Scripts → Pre-request) hỏi GET /devices xem đang ON hay OFF rồi gửi lệnh ngược lại. Trả 202 ngay; kết quả thật xem ở thư mục 'Lịch sử điều khiển'."
+          }
+        },
+        {
+          "name": "Bật/Tắt Điều hòa phòng ngủ (id 3)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Bấm Send = ĐẢO trạng thái thiết bị id 3: đang ON thì gửi OFF, đang OFF thì gửi ON",
+                  "const deviceId = 3;",
+                  "pm.sendRequest({",
+                  "  url: pm.collectionVariables.get('baseUrl') + '/devices',",
+                  "  method: 'GET',",
+                  "  header: { Authorization: 'Bearer ' + pm.collectionVariables.get('token') }",
+                  "}, (err, res) => {",
+                  "  let action = 'ON';",
+                  "  if (!err && res.code === 200) {",
+                  "    const d = res.json().find((x) => x.id === deviceId);",
+                  "    if (d && d.current_state === 'ON') action = 'OFF';",
+                  "  }",
+                  "  pm.variables.set('action', action);",
+                  "  console.log(`Thiết bị ${deviceId}: gửi lệnh ${action}`);",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 202', () => pm.response.to.have.status(202));",
+                  "pm.test('Đã gửi lệnh ' + pm.variables.get('action'), () => true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"{{action}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/devices/3/action",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "devices",
+                "3",
+                "action"
+              ]
+            },
+            "description": "Mỗi lần bấm Send sẽ đảo trạng thái Điều hòa phòng ngủ: script (tab Scripts → Pre-request) hỏi GET /devices xem đang ON hay OFF rồi gửi lệnh ngược lại. Trả 202 ngay; kết quả thật xem ở thư mục 'Lịch sử điều khiển'."
+          }
+        },
+        {
+          "name": "Bật/Tắt Đèn phòng ngủ (id 4)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Bấm Send = ĐẢO trạng thái thiết bị id 4: đang ON thì gửi OFF, đang OFF thì gửi ON",
+                  "const deviceId = 4;",
+                  "pm.sendRequest({",
+                  "  url: pm.collectionVariables.get('baseUrl') + '/devices',",
+                  "  method: 'GET',",
+                  "  header: { Authorization: 'Bearer ' + pm.collectionVariables.get('token') }",
+                  "}, (err, res) => {",
+                  "  let action = 'ON';",
+                  "  if (!err && res.code === 200) {",
+                  "    const d = res.json().find((x) => x.id === deviceId);",
+                  "    if (d && d.current_state === 'ON') action = 'OFF';",
+                  "  }",
+                  "  pm.variables.set('action', action);",
+                  "  console.log(`Thiết bị ${deviceId}: gửi lệnh ${action}`);",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 202', () => pm.response.to.have.status(202));",
+                  "pm.test('Đã gửi lệnh ' + pm.variables.get('action'), () => true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"{{action}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/devices/4/action",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "devices",
+                "4",
+                "action"
+              ]
+            },
+            "description": "Mỗi lần bấm Send sẽ đảo trạng thái Đèn phòng ngủ: script (tab Scripts → Pre-request) hỏi GET /devices xem đang ON hay OFF rồi gửi lệnh ngược lại. Trả 202 ngay; kết quả thật xem ở thư mục 'Lịch sử điều khiển'."
+          }
+        },
+        {
+          "name": "Lệnh sai action (mong đợi 400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/devices/1/action",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "devices",
+                "1",
+                "action"
+              ]
+            },
+            "description": "Kiểm thử lỗi: action không phải ON/OFF.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"BLINK\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Thiết bị không tồn tại (mong đợi 404)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/devices/99/action",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "devices",
+                "99",
+                "action"
+              ]
+            },
+            "description": "Kiểm thử lỗi: id thiết bị không có trong CSDL.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"ON\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Cảm biến",
+      "item": [
+        {
+          "name": "Số đo mới nhất (4 cảm biến)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/sensors/latest",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sensors",
+                "latest"
+              ]
+            },
+            "description": "Nhiệt độ, độ ẩm, ánh sáng, ngẫu nhiên mới nhất."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dữ liệu biểu đồ (200 lần đo gần nhất)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/sensors/search",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sensors",
+                "search"
+              ]
+            },
+            "description": "Không gửi page: trả mảng, Dashboard dùng để vẽ biểu đồ."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Data Sensor - trang 1",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/sensors/search?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sensors",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Trang"
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "10/20/50/100"
+                }
+              ]
+            },
+            "description": "Có phân trang: trả {data, total, page, limit}."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tìm nhiệt độ = 28",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/sensors/search?field=temperature&q=28&page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sensors",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "field",
+                  "value": "temperature",
+                  "description": ""
+                },
+                {
+                  "key": "q",
+                  "value": "28",
+                  "description": ""
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": ""
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Số nguyên 28 khớp 28.0 - 28.9."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tìm độ ẩm = 60",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/sensors/search?field=humidity&q=60&page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sensors",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "field",
+                  "value": "humidity",
+                  "description": ""
+                },
+                {
+                  "key": "q",
+                  "value": "60",
+                  "description": ""
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": ""
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": ""
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tìm ánh sáng = 120",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/sensors/search?field=light&q=120&page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sensors",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "field",
+                  "value": "light",
+                  "description": ""
+                },
+                {
+                  "key": "q",
+                  "value": "120",
+                  "description": ""
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": ""
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": ""
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tìm ngẫu nhiên = 50",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/sensors/search?field=random&q=50&page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sensors",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "field",
+                  "value": "random",
+                  "description": ""
+                },
+                {
+                  "key": "q",
+                  "value": "50",
+                  "description": ""
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": ""
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Cảm biến 4 do Backend tự sinh 0..100."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tìm theo thời gian",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/sensors/search?field=time&q=2026/11/26&page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sensors",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "field",
+                  "value": "time",
+                  "description": ""
+                },
+                {
+                  "key": "q",
+                  "value": "2026/11/26",
+                  "description": ""
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": ""
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Nhập năm/tháng/ngày giờ:phút:giây, được bỏ bớt phần cuối. Sửa giá trị q cho đúng ngày có dữ liệu."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Thời gian sai định dạng (mong đợi 400)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/sensors/search?field=time&q=26/11/2026&page=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sensors",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "field",
+                  "value": "time",
+                  "description": ""
+                },
+                {
+                  "key": "q",
+                  "value": "26/11/2026",
+                  "description": ""
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Số đo thô của 1 cảm biến",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/sensors?sensor_id=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sensors"
+              ],
+              "query": [
+                {
+                  "key": "sensor_id",
+                  "value": "1",
+                  "description": "1 nhiệt độ, 2 độ ẩm, 3 ánh sáng, 4 ngẫu nhiên"
+                }
+              ]
+            },
+            "description": "API theo thiết kế Bài 1: tối đa 500 dòng."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Lịch sử điều khiển",
+      "item": [
+        {
+          "name": "Tất cả - trang 1",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/actions?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "actions"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": ""
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Mới nhất trước. So sánh triggered_at với responded_at để biết board phản hồi mất bao lâu."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lọc: Đèn phòng khách",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/actions?device_id=1&page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "actions"
+              ],
+              "query": [
+                {
+                  "key": "device_id",
+                  "value": "1",
+                  "description": ""
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": ""
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": ""
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lọc: Quạt + Bật",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/actions?device_id=2&action=ON&page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "actions"
+              ],
+              "query": [
+                {
+                  "key": "device_id",
+                  "value": "2",
+                  "description": ""
+                },
+                {
+                  "key": "action",
+                  "value": "ON",
+                  "description": ""
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": ""
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Các bộ lọc ghép bằng AND."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lọc: Thất bại (failed + timeout)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/actions?status=failed&page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "actions"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "failed",
+                  "description": ""
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": ""
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": ""
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tìm theo thời gian",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/actions?q=2026/11/26&page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "actions"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "2026/11/26",
+                  "description": ""
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": ""
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Sửa q cho đúng ngày có dữ liệu."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mã phản hồi 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

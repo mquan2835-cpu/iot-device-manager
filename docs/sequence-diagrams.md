@@ -103,52 +103,13 @@ sequenceDiagram
     U->>FE: Chọn bộ lọc (thiết bị / khoảng thời gian) hoặc để trống = tất cả
     FE->>BE: GET /api/actions?device_id=&from=&to=
     BE->>DB: SELECT a.*, d.name, u.full_name FROM ActionHistory a JOIN Device d JOIN User u WHERE ...
-    DB-->>BE: danh sách bản ghi (kèm triggered_by: user/system)
-    BE-->>FE: 200 OK [ {device_name, action, triggered_by, status, triggered_at}, ... ]
-    FE-->>U: Hiển thị bảng: thời gian, thiết bị, hành động, người thực hiện, nguồn, trạng thái
+    DB-->>BE: danh sách bản ghi
+    BE-->>FE: 200 OK [ {device_name, action, status, triggered_at}, ... ]
+    FE-->>U: Hiển thị bảng: thời gian, thiết bị, hành động, người thực hiện, trạng thái
     Note over FE,U: Realtime: khi có action:update mới qua Socket.io, FE tự gọi lại API để bảng luôn mới nhất
 ```
 
-## 5. Luồng cảnh báo & tự động xử lý khi vượt ngưỡng (UC07 — bonus)
-
-Khác với UC03 (người dùng chủ động bấm nút), luồng này do chính **Backend** phát hiện và tự sinh ra lệnh điều khiển — thể hiện `ActionHistory.triggered_by = 'system'`.
-
-```mermaid
-sequenceDiagram
-    participant HW as NodeMCU (DHT11)
-    participant MQ as MQTT Broker
-    participant BE as Backend (MQTT subscriber)
-    participant DB as MySQL (DataSensor/ActionHistory/Device)
-    participant FE as Frontend (Dashboard)
-    actor U as Người dùng
-
-    HW->>MQ: PUBLISH home/sensor/1/data { value: 33.5 }
-    MQ->>BE: forward message
-    BE->>DB: INSERT DataSensor(sensor_id=1, value=33.5)
-    BE->>BE: So sánh value với TEMP_ALERT_THRESHOLD (mặc định 32°C)
-
-    alt value > threshold VÀ Điều hòa đang OFF
-        BE->>DB: INSERT ActionHistory(device_id=3, action=ON, triggered_by='system', status=pending)
-        BE->>MQ: PUBLISH home/device/3/set payload="ON"
-        MQ->>HW: forward message
-        HW->>HW: digitalWrite(AC_LED_PIN, HIGH)
-        HW->>MQ: PUBLISH home/device/3/status payload="ON"
-        MQ->>BE: forward message
-        BE->>DB: UPDATE ActionHistory SET status=success
-        BE->>DB: UPDATE Device SET current_state=ON
-        BE->>FE: emit alert:threshold { auto_action: true, message } + device:update
-        FE-->>U: Hiện banner cảnh báo đỏ "Nhiệt độ vượt ngưỡng - đã tự động bật Điều hòa"
-    else value > threshold NHƯNG Điều hòa đã ON sẵn
-        BE->>FE: emit alert:threshold { auto_action: false, message }
-        FE-->>U: Chỉ hiện banner cảnh báo, không đổi trạng thái nút
-    else value trong ngưỡng an toàn
-        Note over BE: Không làm gì thêm
-    end
-```
-
-**Trường hợp lỗi**: nếu Hardware không phản hồi `home/device/3/status` trong `ACTION_TIMEOUT_MS`, lệnh tự động này cũng bị đánh dấu `status='timeout'` giống hệt cơ chế của UC03.
-
-## 6. Luồng đăng nhập (UC01) — tham chiếu ngắn gọn
+## 5. Luồng đăng nhập (UC01) — tham chiếu ngắn gọn
 
 ```mermaid
 sequenceDiagram

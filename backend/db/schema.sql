@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS `Device` (
 CREATE TABLE IF NOT EXISTS `Sensor` (
     id              INT AUTO_INCREMENT PRIMARY KEY,
     name            VARCHAR(100) NOT NULL,
-    sensor_type     ENUM('temperature', 'humidity', 'light_intensity') NOT NULL,
+    sensor_type     ENUM('temperature', 'humidity', 'light_intensity', 'random') NOT NULL,
     unit            VARCHAR(20) NOT NULL,
     mqtt_topic      VARCHAR(150) NOT NULL,
     location        VARCHAR(100) DEFAULT NULL,
@@ -50,7 +50,6 @@ CREATE TABLE IF NOT EXISTS `ActionHistory` (
     device_id       INT NOT NULL,
     user_id         INT NOT NULL,
     action          ENUM('ON', 'OFF') NOT NULL,
-    triggered_by    ENUM('user', 'system') NOT NULL DEFAULT 'user',
     status          ENUM('pending', 'success', 'failed', 'timeout') NOT NULL DEFAULT 'pending',
     triggered_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     responded_at    DATETIME DEFAULT NULL,
@@ -71,10 +70,12 @@ INSERT IGNORE INTO `Device` (id, name, device_type, location, mqtt_topic_control
 VALUES
 (1, 'Đèn phòng khách',    'light',           'Phòng khách', 'home/device/1/set', 'home/device/1/status', 1),
 (2, 'Quạt phòng khách',   'fan',             'Phòng khách', 'home/device/2/set', 'home/device/2/status', 1),
-(3, 'Điều hòa phòng ngủ', 'air_conditioner', 'Phòng ngủ',   'home/device/3/set', 'home/device/3/status', 1);
+(3, 'Điều hòa phòng ngủ', 'air_conditioner', 'Phòng ngủ',   'home/device/3/set', 'home/device/3/status', 1),
+(4, 'Đèn phòng ngủ',      'light',           'Phòng ngủ',   'home/device/4/set', 'home/device/4/status', 1);
 
 INSERT IGNORE INTO `Sensor` (id, name, sensor_type, unit, mqtt_topic, location)
 VALUES
 (1, 'Cảm biến nhiệt độ', 'temperature',     '°C',  'home/sensor/data', 'Phòng khách'),
 (2, 'Cảm biến độ ẩm',    'humidity',        '%',   'home/sensor/data', 'Phòng khách'),
-(3, 'Cảm biến ánh sáng', 'light_intensity', 'lux', 'home/sensor/data', 'Phòng khách');
+(3, 'Cảm biến ánh sáng', 'light_intensity', 'lux', 'home/sensor/data', 'Phòng khách'),
+(4, 'Cảm biến ngẫu nhiên', 'random',        '',    'backend (tự sinh số 0..100)', 'Phòng khách');

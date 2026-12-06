@@ -12,6 +12,7 @@ export default function Profile() {
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [msg, setMsg] = useState('');
+  const [msgOk, setMsgOk] = useState(true);
 
   useEffect(() => {
     client.get('/devices').then((res) => setDevices(res.data));
@@ -25,12 +26,19 @@ export default function Profile() {
       body.old_password = oldPassword;
       body.new_password = newPassword;
     }
-    await client.put('/users/me', body);
+    try {
+      await client.put('/users/me', body);
+    } catch (err) {
+      setMsgOk(false);
+      setMsg(err.response?.data?.message || 'Cập nhật thất bại, vui lòng thử lại');
+      return;
+    }
     const updatedUser = { ...user, full_name: fullName };
     setUser(updatedUser);
     localStorage.setItem('user', JSON.stringify(updatedUser));
     setOldPassword('');
     setNewPassword('');
+    setMsgOk(true);
     setMsg('Đã cập nhật thông tin thành công');
   }
 
@@ -44,17 +52,19 @@ export default function Profile() {
   ];
 
   return (
-    <Layout title="Profile" subtitle="Thông tin cá nhân & liên kết đồ án">
+    <Layout title="Profile" subtitle="Thông tin cá nhân & liên kết đồ án" fit>
       <div className="profile-grid">
-        <form className="card" onSubmit={saveProfile}>
-          <div className="profile-avatar">{initials}</div>
-          <div className="p-name">{user?.full_name}</div>
-          <div className="p-email">{user?.email}</div>
-          <div className="p-role-tag">{(user?.role || 'user').toUpperCase()}</div>
+        <form className="card profile-form" onSubmit={saveProfile}>
+          <div className="profile-head">
+            <div className="profile-avatar">{initials}</div>
+            <div style={{ minWidth: 0 }}>
+              <div className="p-name">{user?.full_name}</div>
+              <div className="p-email">{user?.email}</div>
+              <div className="p-role-tag">{(user?.role || 'user').toUpperCase()}</div>
+            </div>
+          </div>
 
-          {msg && <div style={{ marginTop: 14, fontSize: 12, fontWeight: 700, color: '#059669' }}>{msg}</div>}
-
-          <div className="field" style={{ marginTop: 18 }}>
+          <div className="field">
             <label>Họ và tên</label>
             <input value={fullName} onChange={(e) => setFullName(e.target.value)} />
           </div>
@@ -66,12 +76,14 @@ export default function Profile() {
             <label>Mật khẩu mới</label>
             <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
           </div>
+          {msg && <div className="profile-msg" style={{ color: msgOk ? '#059669' : '#DC2626' }}>{msg}</div>}
           <button className="btn-primary" type="submit">Lưu thay đổi</button>
         </form>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20, minWidth: 0 }}>
+        <div className="profile-right">
           <div className="card">
             <div className="section-title">Thiết bị đã đăng ký</div>
+            <div className="profile-devices">
             {devices.map((d) => {
               const Icon = deviceIcon(d.device_type);
               const isOn = d.current_state === 'ON';
@@ -90,6 +102,7 @@ export default function Profile() {
                 </div>
               );
             })}
+            </div>
             {!devices.length && <div className="empty-state">Chưa có thiết bị</div>}
           </div>
 

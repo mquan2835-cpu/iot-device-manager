@@ -12,6 +12,7 @@ const char* mqtt_pass   = "MAT_KHAU_MQTT";
 #define DEN       3     
 #define QUAT      4     
 #define DIEU_HOA  7     
+#define DEN2      5     // LED 4 - Đèn phòng ngủ (thiết bị id 4)
 #define ANH_SANG  0     
 #define SDA_PIN   8     
 #define SCL_PIN   9     
@@ -22,6 +23,7 @@ PubSubClient client(espClient);
 bool denBat = false;          
 bool quatBat = false;
 bool dieuHoaBat = false;
+bool den2Bat = false;
 
 unsigned long lanGuiTruoc = 0;
 
@@ -39,6 +41,7 @@ void dieuKhien(int id, bool bat) {
   if (id == 1) { digitalWrite(DEN, bat);      denBat = bat; }
   if (id == 2) { digitalWrite(QUAT, bat);     quatBat = bat; }
   if (id == 3) { digitalWrite(DIEU_HOA, bat); dieuHoaBat = bat; }
+  if (id == 4) { digitalWrite(DEN2, bat);     den2Bat = bat; }
   guiTrangThai(id, bat);
 }
 
@@ -69,6 +72,7 @@ void nhanLenh(char* topic, byte* payload, unsigned int length) {
   if (t == "home/device/1/set")      dieuKhien(1, bat);
   else if (t == "home/device/2/set") dieuKhien(2, bat);
   else if (t == "home/device/3/set") dieuKhien(3, bat);
+  else if (t == "home/device/4/set") dieuKhien(4, bat);
   else if (t == "home/device/multi/set") {
     
     int viTri = lenh.indexOf("DEVICES");             
@@ -82,6 +86,7 @@ void nhanLenh(char* topic, byte* payload, unsigned int length) {
     if (tatCa || ds.indexOf("1") >= 0) { dieuKhien(1, bat); soThietBi++; }
     if (tatCa || ds.indexOf("2") >= 0) { dieuKhien(2, bat); soThietBi++; }
     if (tatCa || ds.indexOf("3") >= 0) { dieuKhien(3, bat); soThietBi++; }
+    if (tatCa || ds.indexOf("4") >= 0) { dieuKhien(4, bat); soThietBi++; }
     if (soThietBi == 0) baoLoi("Khong co thiet bi hop le trong devices!", t);
   }
   else {
@@ -100,6 +105,7 @@ void ketNoiMQTT() {
     guiTrangThai(1, denBat);                         
     guiTrangThai(2, quatBat);
     guiTrangThai(3, dieuHoaBat);
+    guiTrangThai(4, den2Bat);
   } else {
     int rc = client.state();                        
     Serial.print("LOI rc=");
@@ -136,6 +142,7 @@ void setup() {
   pinMode(DEN, OUTPUT);
   pinMode(QUAT, OUTPUT);
   pinMode(DIEU_HOA, OUTPUT);
+  pinMode(DEN2, OUTPUT);
 
   batDauCamBien();                                 
 

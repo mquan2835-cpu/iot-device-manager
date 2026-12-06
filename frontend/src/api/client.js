@@ -1,7 +1,9 @@
 import axios from 'axios';
 import { DEMO, mockAdapter } from './mock';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
+// - npm run dev (Vite cổng 5173): gọi sang Backend ở cổng 3000
+// - Bản build do Backend phục vụ (http://localhost:3000): cùng cổng nên chỉ cần '/api'
+const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:3000/api' : '/api');
 
 const client = axios.create({ baseURL: API_URL });
 

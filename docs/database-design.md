@@ -53,7 +53,6 @@ erDiagram
         int device_id FK
         int user_id FK
         enum action "ON, OFF"
-        enum triggered_by "user, system"
         enum status "pending, success, failed, timeout"
         datetime triggered_at
         datetime responded_at
@@ -66,7 +65,7 @@ erDiagram
 - **Device**: đại diện cho 3 "thiết bị điện" thật (đèn, quạt, điều hòa) — mỗi thiết bị ứng với 1 LED trên board. Lưu topic MQTT riêng để backend biết publish lệnh xuống đâu và subscribe trạng thái ở đâu.
 - **Sensor**: đại diện cảm biến vật lý gắn trên board (VD: DHT11 đo nhiệt độ + độ ẩm) — tách riêng khỏi `Device` vì một board có thể có nhiều cảm biến nhưng không phải là thứ người dùng "bật/tắt".
 - **DataSensor**: bảng time-series lưu từng giá trị đọc được từ `Sensor` theo thời gian → dùng vẽ biểu đồ ở trang Data Sensor & Dashboard. Nên đánh index theo `(sensor_id, recorded_at)` vì đây là bảng lớn nhất, tăng nhanh nhất theo thời gian.
-- **ActionHistory**: log mọi lệnh bật/tắt — ai bấm, bấm gì, lúc nào, kết quả có thành công tới phần cứng hay không (dùng cho UC03, UC05, UC07 và cho sequence diagram bên dưới). Cột `triggered_by` phân biệt lệnh do người dùng bấm tay (`user`) hay do hệ thống tự động sinh ra khi cảm biến vượt ngưỡng (`system`) — phục vụ UC07 (cảnh báo & tự xử lý).
+- **ActionHistory**: log mọi lệnh bật/tắt — ai bấm, bấm gì, lúc nào, kết quả có thành công tới phần cứng hay không (dùng cho UC03, UC05 và cho sequence diagram bên dưới).
 
 ### 2.1. Chi tiết từng bảng
 
@@ -123,9 +122,8 @@ erDiagram
 |---|---|---|---|
 | id | BIGINT | PRIMARY KEY, AUTO_INCREMENT | Định danh bản ghi hành động |
 | device_id | INT | NOT NULL, FOREIGN KEY → Device(id) | Thiết bị bị tác động |
-| user_id | INT | NOT NULL, FOREIGN KEY → User(id) | Người thực hiện hành động (với `triggered_by='system'`, đây là user sở hữu thiết bị, dùng để hiển thị "hệ thống tự động xử lý cho tài khoản nào") |
+| user_id | INT | NOT NULL, FOREIGN KEY → User(id) | Người bấm lệnh bật/tắt |
 | action | ENUM('ON','OFF') | NOT NULL | Lệnh được gửi đi |
-| triggered_by | ENUM('user','system') | NOT NULL, DEFAULT 'user' | Nguồn phát sinh lệnh: `user` = người dùng bấm nút trên giao diện (UC03); `system` = Backend tự động phát hiện cảm biến vượt ngưỡng và tự sinh lệnh (UC07) |
 | status | ENUM('pending','success','failed','timeout') | NOT NULL, DEFAULT 'pending' | Trạng thái xử lý: `pending` khi vừa publish, `success` khi Hardware phản hồi đúng, `timeout` khi quá `ACTION_TIMEOUT_MS` không phản hồi |
 | triggered_at | DATETIME | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Thời điểm lệnh được publish xuống MQTT |
 | responded_at | DATETIME | NULL | Thời điểm Hardware phản hồi trạng thái thật (null nếu đang `pending`) |
@@ -184,7 +182,6 @@ CREATE TABLE `ActionHistory` (
     device_id       INT NOT NULL,
     user_id         INT NOT NULL,
     action          ENUM('ON', 'OFF') NOT NULL,
-    triggered_by    ENUM('user', 'system') NOT NULL DEFAULT 'user',
     status          ENUM('pending', 'success', 'failed', 'timeout') NOT NULL DEFAULT 'pending',
     triggered_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     responded_at    DATETIME DEFAULT NULL,

@@ -2,11 +2,13 @@
   "name": "iot-device-manager-backend",
   "version": "1.0.0",
   "description": "Backend cho do an IOT - quan ly thiet bi dien qua MQTT (Bai 3)",
-  "main": "src/server.js",
+  "main": "server.js",
   "scripts": {
-    "start": "node src/server.js",
-    "demo": "node src/server.js --demo",
-    "dev": "node --watch src/server.js"
+    "start": "node server.js",
+    "demo": "node server.js --demo",
+    "dev": "node --watch server.js",
+    "build-web": "npm --prefix ../frontend run build",
+    "web": "npm --prefix ../frontend run build && node server.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

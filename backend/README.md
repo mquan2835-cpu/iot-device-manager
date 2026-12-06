@@ -19,9 +19,10 @@ Mở XAMPP Control Panel → **Start** dòng MySQL → bấm **Admin** (mở php
 ## Chạy server
 
 ```bash
-npm start
-# hoặc khi phát triển (tự reload khi sửa code):
-npm run dev
+node server.js
+# (hoặc npm start — giống hệt)
+# chế độ giả lập không cần board:  node server.js --demo
+# khi phát triển (tự reload khi sửa code):  npm run dev
 ```
 
 Server chạy tại `http://localhost:3000`:
@@ -33,25 +34,31 @@ Server chạy tại `http://localhost:3000`:
   - `action:update` → `{ action_id, device_id, status }` (`success` / `timeout` / `failed`)
   - `broker:status` → `{ online }` (Backend có đang kết nối MQTT Broker không)
   - `device:error` → `{ device_id?, message, topic }` (board báo lỗi qua `home/device/error`)
-  - `alert:threshold` → cảnh báo UC07
+
+## Chạy web chung cổng 3000 (không cần `npm run dev` ở frontend)
+
+Backend tự phục vụ luôn giao diện web nếu đã có bản build `frontend/dist`:
+
+```bash
+cd /d D:\iot-device-manager\backend
+npm run web      # build giao diện rồi chạy Backend (1 lệnh)
+```
+
+Mở `http://localhost:3000` (giao diện) — API vẫn ở `http://localhost:3000/api/...`.
+Sửa code giao diện xong thì chạy lại `npm run web` (hoặc `npm run build-web` rồi `npm start`).
+Khi đang sửa giao diện nhiều, vẫn có thể dùng cách cũ: `npm run dev` ở frontend (cổng 5173).
 
 ## Cấu trúc thư mục
 
+Toàn bộ code Backend nằm trong **1 file `server.js`**, chia thành 12 mục (xem mục lục ở đầu file):
+
 ```
 backend/
-├── db/schema.sql              # Bảng + seed (đồng bộ với docs/database-design.md)
-├── src/
-│   ├── server.js               # Điểm khởi động: Express + Socket.io + mount routes
-│   ├── db/pool.js              # MySQL connection pool
-│   ├── mqtt/mqttClient.js      # Subscribe status/sensor, đồng bộ DB + emit socket
-│   ├── middleware/auth.js      # Xác thực JWT Bearer token
-│   ├── utils/jwt.js
-│   └── routes/
-│       ├── auth.routes.js      # POST /register, /login
-│       ├── users.routes.js     # GET/PUT /me
-│       ├── devices.routes.js   # GET/POST /devices, POST /devices/:id/action
-│       ├── sensors.routes.js   # GET /sensors, /sensors/latest
-│       └── actions.routes.js   # GET /actions (lịch sử)
+├── db/schema.sql      # Bảng + seed (đồng bộ với docs/database-design.md)
+├── .env               # Cấu hình MySQL, MQTT, JWT (copy từ .env.example)
+├── package.json
+└── server.js          # TẤT CẢ: cấu hình, bắt lỗi, MySQL, JWT, phân trang, MQTT,
+                       #   API auth / users / devices / sensors / actions, khởi động server
 ```
 
 ## Luồng bật/tắt thiết bị (đúng Sequence Diagram ở Bài 1)
@@ -59,11 +66,11 @@ backend/
 1. Frontend gọi `POST /api/devices/:id/action` → Backend `INSERT ActionHistory(status=pending)`.
 2. Backend publish MQTT `home/device/:id/set`.
 3. Hardware (thật hoặc mô phỏng ở Bài 2.1) xử lý, publish lại `home/device/:id/status`.
-4. `mqttClient.js` nhận được, `UPDATE Device.current_state`, `UPDATE ActionHistory` thành `success`, rồi emit `device:update` qua Socket.io để Frontend cập nhật ngay không cần tải lại trang.
+4. Phần MQTT trong `server.js` (mục 6) nhận được, `UPDATE Device.current_state`, `UPDATE ActionHistory` thành `success`, rồi emit `device:update` qua Socket.io để Frontend cập nhật ngay không cần tải lại trang.
 5. Nếu không có phản hồi sau `ACTION_TIMEOUT_MS` (mặc định 5s), action tự chuyển sang `timeout`.
 6. Nếu board báo lỗi lên `home/device/error`, action đang chờ của thiết bị đó chuyển sang `failed`.
 7. Nếu Backend chưa kết nối được Broker, API trả `503` ngay, không ghi lệnh vào lịch sử.
 
 ## Test nhanh bằng Postman
 
-Import `docs/api-docs/postman_collection.json`, chạy `Login` trước để tự động lưu `token`, sau đó gọi các API khác.
+Import `docs/api-docs/SmartHome_IoT.postman_collection.json`, chạy `Đăng nhập` trước để tự động lưu `token`, sau đó gọi các API khác.

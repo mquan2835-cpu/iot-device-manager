@@ -70,8 +70,8 @@ Nạp `hardware/tools/pin_finder/pin_finder.ino` (không cần Wi-Fi). Sketch qu
    - ESP32 / ESP32-C3: `https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json`
    - ESP8266: `https://arduino.esp8266.com/stable/package_esp8266com_index.json`
 2. Vào **Tools > Board > Boards Manager**, cài gói tương ứng (**esp32 by Espressif Systems** cho ESP32-C3).
-3. Cài thư viện qua Library Manager: **`PubSubClient`** (bản ESP32-C3 chỉ cần thư viện này; bản đa board cần thêm **`ArduinoJson`**). (Không cần thư viện DHT; driver cảm biến I2C đã viết sẵn trong firmware.)
-4. Mở **`hardware/iot_device_esp32c3/iot_device_esp32c3.ino`** (bản dành riêng cho ESP32-C3, đúng giao thức Bài 1; chỉ cần thư viện PubSubClient), sửa `WIFI_SSID`, `WIFI_PASSWORD`, `MQTT_BROKER` cho đúng môi trường thật. (`iot_device_node.ino` là bản đa board cũ, dùng khi cắm ESP8266/ESP32 DevKit.)
+3. Cài thư viện qua Library Manager: **`PubSubClient`** (bản ESP8266 cần thêm thư viện **DHT sensor library**). (Không cần thư viện DHT; driver cảm biến I2C đã viết sẵn trong firmware.)
+4. Mở **`hardware/iot_device_esp32c3/iot_device_esp32c3.ino`** (bản dành riêng cho ESP32-C3, đúng giao thức Bài 1; chỉ cần thư viện PubSubClient), sửa `WIFI_SSID`, `WIFI_PASSWORD`, `MQTT_BROKER` cho đúng môi trường thật. (Dùng board NodeMCU ESP8266 thì mở `hardware/iot_device_esp8266/iot_device_esp8266.ino`.)
    - Wi-Fi phải là băng tần **2.4 GHz**.
    - Nếu dùng Mosquitto chạy trên laptop: `MQTT_BROKER` là **IP LAN của laptop** (vd `192.168.1.10`), không phải `localhost`. Mosquitto 2.x mặc định chỉ nghe localhost — thêm `listener 1883` và `allow_anonymous true` vào `mosquitto.conf` rồi khởi động lại.
    - Không cần sửa Client ID: firmware tự ghép chip ID của board (`esp-iot-node-XXXXXX`).

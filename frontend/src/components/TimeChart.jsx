@@ -35,7 +35,7 @@ function niceScale(values) {
   return { min, max: min + step * Y_STEPS, step, ticks };
 }
 
-export default function TimeChart({ title, rows, series, height = 260, fill = false }) {
+export default function TimeChart({ title, rows, series, height = 260, fill = false, xTickCount = X_TICKS }) {
   const [hover, setHover] = useState(null);   // vị trí điểm đang rê chuột
   const cardClass = fill ? 'card tc-fill' : 'card';
   const boxHeight = fill ? undefined : height;  // fill: để CSS tự giãn chiều cao
@@ -78,7 +78,7 @@ export default function TimeChart({ title, rows, series, height = 260, fill = fa
   const gridY = Array.from({ length: Y_STEPS + 1 }, (_, i) => (i / Y_STEPS) * 100);  // vị trí các đường kẻ ngang
 
   // Mốc trục ngang: X_TICKS lần đo cách đều nhau (luôn có lần đầu và lần cuối)
-  const tickCount = Math.min(X_TICKS, rows.length);
+  const tickCount = Math.min(xTickCount, rows.length);
   const xTicks = [...new Set(Array.from({ length: tickCount }, (_, k) => (
     tickCount > 1 ? Math.round((k * (rows.length - 1)) / (tickCount - 1)) : 0
   )))];

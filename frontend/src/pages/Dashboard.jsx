@@ -3,43 +3,54 @@ import client from '../api/client';
 import { socket } from '../api/socket';
 import Layout from '../components/Layout';
 import TimeChart from '../components/TimeChart';
-import { deviceIcon, deviceIconBg, IconThermometer, IconDroplet, IconSun, IconDust } from '../components/Icons';
-import { DEMO } from '../api/mock';
+import { deviceIcon, deviceIconBg, IconThermometer, IconDroplet, IconSun, IconRandom } from '../components/Icons';
 
-// Mỗi khung trên Dashboard = 1 thiết bị + 1 chỉ số cảm biến đi kèm:
-//   Đèn - Ánh sáng | Quạt - Nhiệt độ | Điều hòa - Độ ẩm | Máy lọc không khí - Bụi mịn (chỉ ở demo)
-const PAIRED_SENSOR = {
-  light:           { sensorId: 3, label: 'ÁNH SÁNG', unit: 'lux', digits: 0, Icon: IconSun,         bg: '#FEF3C7' },
-  fan:             { sensorId: 1, label: 'NHIỆT ĐỘ', unit: '°C',  digits: 1, Icon: IconThermometer, bg: '#FFE4E6' },
-  air_conditioner: { sensorId: 2, label: 'ĐỘ ẨM',    unit: '%',   digits: 1, Icon: IconDroplet,     bg: '#DBEAFE' },
-  air_purifier:    { sensorId: 4, label: 'BỤI MỊN',  unit: 'µg/m³', digits: 0, Icon: IconDust, bg: '#EDE9FE' },
-};
+// Bố cục Dashboard (3 hàng, vừa 1 màn hình, không cuộn):
+//   Hàng 1: 4 ô cảm biến  - Nhiệt độ | Độ ẩm | Ánh sáng | Ngẫu nhiên
+//   Hàng 2: 2 biểu đồ     - (Nhiệt độ + Độ ẩm) | (Ánh sáng + Ngẫu nhiên)
+//   Hàng 3: 4 ô công tắc  - bật/tắt 4 đèn LED
+// "Ngẫu nhiên" (sensor_id 4) do Backend tự sinh số 0..100 mỗi lần board gửi dữ liệu.
+const SENSOR_CARDS = [
+  { sensorId: 1, label: 'NHIỆT ĐỘ',   unit: '°C',  digits: 1, Icon: IconThermometer, bg: '#FFE4E6' },
+  { sensorId: 2, label: 'ĐỘ ẨM',      unit: '%',   digits: 1, Icon: IconDroplet,     bg: '#DBEAFE' },
+  { sensorId: 3, label: 'ÁNH SÁNG',   unit: 'lux', digits: 0, Icon: IconSun,         bg: '#FEF3C7' },
+  { sensorId: 4, label: 'NGẪU NHIÊN', unit: '',    digits: 0, Icon: IconRandom,      bg: '#EDE9FE' },
+];
 
 const CHART_POINTS = 30;   // số lần đo gần nhất vẽ trên biểu đồ
+// Mỗi biểu đồ 2 đại lượng: đại lượng thứ nhất dùng trục TRÁI, thứ hai dùng trục PHẢI (thang đo riêng)
+const CHARTS = [
+  {
+    title: 'Nhiệt độ & Độ ẩm',
+    series: [
+      { key: 'temperature', label: 'Nhiệt độ', unit: '°C', color: '#E11D48', axis: 'left', digits: 1 },
+      { key: 'humidity', label: 'Độ ẩm', unit: '%', color: '#2563EB', axis: 'right', digits: 1 },
+    ],
+  },
+  {
+    title: 'Ánh sáng & Ngẫu nhiên',
+    series: [
+      { key: 'light', label: 'Ánh sáng', unit: 'lux', color: '#D97706', axis: 'left', digits: 0 },
+      { key: 'random', label: 'Ngẫu nhiên', unit: '', color: '#7C3AED', axis: 'right', digits: 0 },
+    ],
+  },
+];
 // Lưới an toàn: bấm công tắc mà sau 8 giây vẫn chưa nhận được kết quả qua realtime
 // (mất kết nối socket, backend lỗi...) thì bỏ "Đang chờ" và hỏi lại backend trạng thái thật
 const PENDING_TIMEOUT_MS = 8000;
-const CHART_SERIES = [
-  { key: 'temperature', label: 'Nhiệt độ', unit: '°C', color: '#E11D48', axis: 'left', digits: 1 },
-  { key: 'humidity', label: 'Độ ẩm', unit: '%', color: '#2563EB', axis: 'left', digits: 1 },
-  { key: 'light', label: 'Ánh sáng', unit: 'lux', color: '#D97706', axis: 'right', digits: 0 },
-  // Đường thứ 4 chỉ có ở chế độ demo (backend thật chưa có cảm biến bụi mịn)
-  ...(DEMO ? [{ key: 'dust', label: 'Bụi mịn', unit: 'µg/m³', color: '#7C3AED', axis: 'left', digits: 0 }] : []),
-];
 
 export default function Dashboard() {
   const [devices, setDevices] = useState([]);
   const [sensors, setSensors] = useState({});       // { sensor_id: { value, unit, ... } } giá trị mới nhất
   const [chartRows, setChartRows] = useState([]);   // các lần đo gần nhất để vẽ biểu đồ
   const [socketOnline, setSocketOnline] = useState(true);
-  const [alert, setAlert] = useState(null);             // UC07 - cảnh báo nhiệt độ vượt ngưỡng
   const [deviceError, setDeviceError] = useState(null); // UC03 - lệnh bật/tắt bị lỗi / quá thời gian
   const [pendingIds, setPendingIds] = useState(() => new Set()); // thiết bị đang chờ phần cứng phản hồi
   const rollbackRef = useRef({});   // trạng thái cũ của công tắc, để trả lại nếu lệnh lỗi
   const chartTimer = useRef(null);
   const pendingTimers = useRef({});   // hẹn giờ lưới an toàn của từng thiết bị
 
-  // Lấy các lần đo gần nhất (mỗi dòng: thời gian | nhiệt độ | độ ẩm | ánh sáng), cũ -> mới
+  // Lấy các lần đo gần nhất (mỗi dòng: thời gian | nhiệt độ | độ ẩm | ánh sáng | ngẫu nhiên), cũ -> mới
   const loadChart = useCallback(async () => {
     const { data } = await client.get('/sensors/search');
     setChartRows(data.slice(0, CHART_POINTS).reverse());
@@ -73,11 +84,6 @@ export default function Dashboard() {
     const t = setTimeout(() => setDeviceError(null), 8000);
     return () => clearTimeout(t);
   }, [deviceError]);
-  useEffect(() => {
-    if (!alert) return undefined;
-    const t = setTimeout(() => setAlert(null), 8000);
-    return () => clearTimeout(t);
-  }, [alert]);
 
   useEffect(() => {
     function clearPending(deviceId) {
@@ -98,7 +104,7 @@ export default function Dashboard() {
     }
     function onSensorUpdate(payload) {
       setSensors((prev) => ({ ...prev, [payload.sensor_id]: payload }));
-      // 1 lần board gửi = nhiều sự kiện (mỗi cảm biến 1 cái) -> chỉ tải lại biểu đồ 1 lần
+      // 1 lần board gửi = 4 sự kiện (mỗi cảm biến 1 cái) -> chỉ tải lại biểu đồ 1 lần
       clearTimeout(chartTimer.current);
       chartTimer.current = setTimeout(() => { loadChart().catch(() => {}); }, 300);
     }
@@ -114,7 +120,6 @@ export default function Dashboard() {
           : `Thiết bị báo lỗi: ${payload.message || 'không rõ nguyên nhân'} — đã trả công tắc về trạng thái trước đó.`);
       }
     }
-    function onThresholdAlert(payload) { setAlert(payload); }   // UC07
     function onDeviceError(payload) { setDeviceError(`Thiết bị báo lỗi: ${payload.message}`); }
     function onConnect() { setSocketOnline(true); }
     function onDisconnect() { setSocketOnline(false); }
@@ -125,7 +130,6 @@ export default function Dashboard() {
     socket.on('device:update', onDeviceUpdate);
     socket.on('sensor:update', onSensorUpdate);
     socket.on('action:update', onActionUpdate);
-    socket.on('alert:threshold', onThresholdAlert);
     socket.on('device:error', onDeviceError);
 
     return () => {
@@ -134,7 +138,6 @@ export default function Dashboard() {
       socket.off('device:update', onDeviceUpdate);
       socket.off('sensor:update', onSensorUpdate);
       socket.off('action:update', onActionUpdate);
-      socket.off('alert:threshold', onThresholdAlert);
       socket.off('device:error', onDeviceError);
       clearTimeout(chartTimer.current);
       Object.values(pendingTimers.current).forEach(clearTimeout);
@@ -176,27 +179,24 @@ export default function Dashboard() {
     }
   }
 
-  // Dữ liệu biểu đồ: mỗi lần đo = giờ đo + các giá trị (thiếu giá trị nào thì để null)
+  // Dữ liệu biểu đồ: mỗi lần đo = giờ đo + 4 giá trị (thiếu giá trị nào thì để null)
   const toNum = (v) => (v === null || v === undefined ? null : Number(v));
   const chartData = chartRows.map((r) => ({
     t: String(r.recorded_at).slice(11, 19),   // "2026-10-29 14:30:05" -> "14:30:05"
     temperature: toNum(r.temperature),
     humidity: toNum(r.humidity),
     light: toNum(r.light),
-    dust: toNum(r.dust),   // chỉ demo mới có, chạy thật thì luôn null
+    random: toNum(r.random),
   }));
 
+  // Số cột hàng công tắc = số thiết bị (4 đèn -> 4 cột)
+  const deviceCols = { gridTemplateColumns: `repeat(${Math.max(devices.length, 1)}, minmax(0, 1fr))` };
+
   return (
-    <Layout title="Dashboard" subtitle="Tổng quan thiết bị & cảm biến thời gian thực" fit>
+    <Layout title="Dashboard" subtitle="Tổng quan cảm biến & thiết bị thời gian thực" fit>
       {/* Thông báo nổi ở góc phải dưới, không chiếm chỗ nên trang không bị cuộn */}
-      {(alert || deviceError) && (
+      {deviceError && (
         <div className="toast-stack">
-          {alert && (
-            <div className="toast">
-              <span><strong>Cảnh báo nhiệt độ:</strong> {alert.message}{alert.auto_action ? ' — hệ thống đã tự bật Điều hòa.' : ''}</span>
-              <button type="button" onClick={() => setAlert(null)}>×</button>
-            </div>
-          )}
           {deviceError && (
             <div className="toast">
               <span><strong>Lỗi điều khiển:</strong> {deviceError}</span>
@@ -206,60 +206,70 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* Số cột = số thiết bị: 3 thiết bị -> 3 khung, 4 thiết bị -> 4 khung trên 1 hàng */}
-      <div className={`row-devices${devices.length >= 4 ? ' cols-4' : ''}`} style={{ gridTemplateColumns: `repeat(${Math.max(devices.length, 1)}, minmax(0, 1fr))` }}>
+      {/* Hàng 1: 4 cảm biến */}
+      <div className="dash-row dash-sensors">
+        {SENSOR_CARDS.map((c) => {
+          const reading = sensors[c.sensorId];
+          return (
+            <div className="card dash-sensor" key={c.sensorId}>
+              <div className="sensor-head">
+                <div className="sensor-icon" style={{ background: c.bg }}><c.Icon /></div>
+                <span className="sensor-label">{c.label}</span>
+              </div>
+              <div className="dash-sensor-value">
+                {reading ? Number(reading.value).toFixed(c.digits) : '--'}
+                {c.unit && <span>{c.unit}</span>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Hàng 2: 2 biểu đồ, mỗi biểu đồ 2 loại cảm biến */}
+      <div className="dash-charts">
+        {CHARTS.map((ch) => (
+          <TimeChart
+            key={ch.title}
+            title={`${ch.title} (${CHART_POINTS} lần đo gần nhất)`}
+            rows={chartData}
+            series={ch.series}
+            xTickCount={5}
+            fill
+          />
+        ))}
+      </div>
+
+      {/* Hàng 3: công tắc bật/tắt 4 đèn LED */}
+      <div className="dash-row dash-devices" style={deviceCols}>
         {devices.map((device) => {
           const DeviceIcon = deviceIcon(device.device_type);
-          const pair = PAIRED_SENSOR[device.device_type];
-          const reading = pair ? sensors[pair.sensorId] : null;
           const isOn = device.current_state === 'ON';
           const isPending = pendingIds.has(device.id);
           return (
-            <div className="card combo-card" key={device.id}>
-              <div className="combo-top">
-                <div className="device-icon" style={{ background: deviceIconBg(device.device_type) }}>
-                  <DeviceIcon />
-                </div>
-                <div className="combo-info">
-                  <div className="device-name">{device.name}</div>
-                  <span className={`badge ${isOn ? 'on' : 'off'}`}>
-                    {isPending ? '… Đang chờ' : isOn ? '● ON' : '○ OFF'}
-                  </span>
-                </div>
-                <button
-                  className={`switch ${isOn ? 'on' : 'off'}`}
-                  onClick={() => toggleDevice(device)}
-                  disabled={isPending}
-                  style={isPending ? { opacity: 0.5, cursor: 'wait' } : undefined}
-                  title={isPending ? 'Đang chờ phần cứng phản hồi...' : `Bấm để ${isOn ? 'tắt' : 'bật'}`}
-                >
-                  <span className="knob" style={isOn ? { right: 3 } : { left: 3 }} />
-                </button>
+            <div className="card dash-device" key={device.id}>
+              <div className="device-icon" style={{ background: deviceIconBg(device.device_type) }}>
+                <DeviceIcon />
               </div>
-
-              {pair && (
-                <div className="combo-sensor">
-                  <div className="sensor-head">
-                    <div className="sensor-icon" style={{ background: pair.bg }}><pair.Icon /></div>
-                    <span className="sensor-label">{pair.label}</span>
-                  </div>
-                  <div className="combo-value">
-                    {reading ? Number(reading.value).toFixed(pair.digits) : '--'}<span>{pair.unit}</span>
-                  </div>
-                </div>
-              )}
+              <div className="combo-info">
+                <div className="device-name">{device.name}</div>
+                <span className={`badge ${isOn ? 'on' : 'off'}`}>
+                  {isPending ? '… Đang chờ' : isOn ? '● ON' : '○ OFF'}
+                </span>
+              </div>
+              <button
+                className={`switch ${isOn ? 'on' : 'off'}`}
+                onClick={() => toggleDevice(device)}
+                disabled={isPending}
+                style={isPending ? { opacity: 0.5, cursor: 'wait' } : undefined}
+                title={isPending ? 'Đang chờ phần cứng phản hồi...' : `Bấm để ${isOn ? 'tắt' : 'bật'}`}
+              >
+                <span className="knob" style={isOn ? { right: 3 } : { left: 3 }} />
+              </button>
             </div>
           );
         })}
         {!devices.length && <div className="empty-state">Chưa có thiết bị nào.</div>}
       </div>
-
-      <TimeChart
-        title={`Biểu đồ theo thời gian (${CHART_POINTS} lần đo gần nhất, tự cập nhật)`}
-        rows={chartData}
-        series={CHART_SERIES}
-        fill
-      />
     </Layout>
   );
 }

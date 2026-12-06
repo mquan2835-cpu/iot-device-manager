@@ -52,6 +52,13 @@ export const IconDust = (p) => (
     <path d="M8 19h.01M12 20h.01M16 19h.01M10 22h.01M14 22h.01" />
   </svg>
 );
+// Cảm biến ngẫu nhiên: con xúc xắc
+export const IconRandom = (p) => (
+  <svg width="18" height="18" viewBox="0 0 24 24" stroke="#7C3AED" {...base} {...p}>
+    <rect x="3" y="3" width="18" height="18" rx="4" />
+    <path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01" strokeWidth="3" />
+  </svg>
+);
 export const IconThermometer = (p) => (
   <svg width="18" height="18" viewBox="0 0 24 24" stroke="#E11D48" {...base} {...p}>
     <path d="M14 14.76V3.5a2 2 0 0 0-4 0v11.26a4 4 0 1 0 4 0Z" />

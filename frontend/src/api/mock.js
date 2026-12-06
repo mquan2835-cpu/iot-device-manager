@@ -5,7 +5,7 @@
 //   - Đăng nhập: quan@example.com / 123456
 //   - Bật/tắt thiết bị: luôn thành công sau 0.5 giây
 //   - Cảm biến: tự sinh số đo mới mỗi 5 giây (biểu đồ tự chạy)
-//   - Có thêm khung thứ 4 CHỈ ở chế độ demo: Máy lọc không khí + cảm biến Bụi mịn PM2.5
+//   - 4 cảm biến (thứ 4 là số ngẫu nhiên 0..100, giống Backend thật) và 4 đèn LED
 // Chạy bình thường (npm run dev) thì file này KHÔNG được dùng.
 // =====================================================================================
 
@@ -28,10 +28,10 @@ const db = {
     { id: 1, name: 'Đèn phòng khách', device_type: 'light', location: 'Phòng khách', current_state: 'OFF' },
     { id: 2, name: 'Quạt phòng khách', device_type: 'fan', location: 'Phòng khách', current_state: 'ON' },
     { id: 3, name: 'Điều hòa phòng ngủ', device_type: 'air_conditioner', location: 'Phòng ngủ', current_state: 'OFF' },
-    { id: 4, name: 'Máy lọc không khí', device_type: 'air_purifier', location: 'Phòng ngủ', current_state: 'OFF' },   // thiết bị thứ 4 (chỉ có ở demo)
+    { id: 4, name: 'Đèn phòng ngủ', device_type: 'light', location: 'Phòng ngủ', current_state: 'OFF' },
   ],
-  readings: [],   // mỗi phần tử = 1 lần đo: { recorded_at, temperature, humidity, light, dust }, cũ -> mới
-  actions: [],    // lịch sử bật/tắt: { id, device_id, user_id, action, triggered_by, status, triggered_at, responded_at }
+  readings: [],   // mỗi phần tử = 1 lần đo: { recorded_at, temperature, humidity, light, random }, cũ -> mới
+  actions: [],    // lịch sử bật/tắt: { id, device_id, user_id, action, status, triggered_at, responded_at }
   nextActionId: 1,
 };
 
@@ -42,7 +42,7 @@ function fakeReading(i, time) {
     temperature: round(28 + Math.sin(i / 20) * 1.5 + (Math.random() - 0.5) * 0.4, 1),
     humidity: round(55 + Math.cos(i / 25) * 5 + (Math.random() - 0.5) * 1.5, 1),
     light: Math.round(120 + Math.sin(i / 10) * 40 + (Math.random() - 0.5) * 10),
-    dust: Math.round(35 + Math.sin(i / 15) * 12 + (Math.random() - 0.5) * 4),   // bụi mịn PM2.5 (µg/m³)
+    random: Math.floor(Math.random() * 101),   // cảm biến ngẫu nhiên 0..100 (Backend thật cũng sinh như vậy)
   };
 }
 
@@ -66,7 +66,6 @@ function fakeReading(i, time) {
       device_id: (i % db.devices.length) + 1,   // lần lượt thiết bị 1, 2, 3, 4
       user_id: 1,
       action: i % 2 === 0 ? 'ON' : 'OFF',
-      triggered_by: 'user',
       status,
       triggered_at: toSqlTime(time),
       responded_at: status === 'success' ? toSqlTime(new Date(time.getTime() + 400)) : null,
@@ -92,7 +91,7 @@ const SENSORS = [
   { id: 1, key: 'temperature', type: 'temperature', unit: '°C' },
   { id: 2, key: 'humidity', type: 'humidity', unit: '%' },
   { id: 3, key: 'light', type: 'light_intensity', unit: 'lux' },
-  { id: 4, key: 'dust', type: 'dust', unit: 'µg/m³' },   // cảm biến thứ 4: bụi mịn PM2.5
+  { id: 4, key: 'random', type: 'random', unit: '' },   // cảm biến thứ 4: số ngẫu nhiên
 ];
 if (DEMO) {
   setInterval(() => {
@@ -169,7 +168,7 @@ function handle(method, url, query, body) {
     if (!device) return fail(404, 'Không tìm thấy thiết bị');
 
     const record = {
-      id: db.nextActionId++, device_id: deviceId, user_id: me.id, action, triggered_by: 'user',
+      id: db.nextActionId++, device_id: deviceId, user_id: me.id, action,
       status: 'pending', triggered_at: toSqlTime(new Date()), responded_at: null,
     };
     db.actions.push(record);
@@ -199,7 +198,7 @@ function handle(method, url, query, body) {
     const field = String(query.field || '');
     const q = String(query.q || '').trim();
     if (q) {
-      if (['temperature', 'humidity', 'light', 'dust'].includes(field)) {
+      if (['temperature', 'humidity', 'light', 'random'].includes(field)) {
         const num = Number(q.replace(',', '.'));
         if (Number.isNaN(num)) return fail(400, 'Giá trị tìm kiếm phải là số');
         list = /^-?\d+$/.test(q)
