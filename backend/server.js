@@ -1,26 +1,28 @@
 // =====================================================================
-//  BACKEND — IoT Device Manager (Bài 3) — gộp toàn bộ vào 1 file
+//  BACKEND — IoT Device Manager (Bài 3) — toàn bộ trong 1 file, xếp theo LUỒNG
 //  Chạy:  cd /d D:\iot-device-manager\backend   rồi   node server.js
 //  Chế độ giả lập (không cần board): node server.js --demo
 //
-//  Mục lục:
-//   1. Cấu hình chung (.env)
-//   2. Bắt lỗi async của mọi route          (trước đây: src/utils/asyncErrors.js)
-//   3. Kết nối MySQL                         (trước đây: src/db/pool.js)
-//   4. JWT + kiểm tra đăng nhập              (trước đây: src/utils/jwt.js, src/middleware/auth.js)
-//   5. Phân trang                            (trước đây: src/utils/paging.js)
-//   6. MQTT: nhận dữ liệu board, gửi lệnh    (trước đây: src/mqtt/mqttClient.js)
-//   7. API /api/auth                         (trước đây: src/routes/auth.routes.js)
-//   8. API /api/users                        (trước đây: src/routes/users.routes.js)
-//   9. API /api/devices                      (trước đây: src/routes/devices.routes.js)
-//  10. API /api/sensors                      (trước đây: src/routes/sensors.routes.js)
-//  11. API /api/actions                      (trước đây: src/routes/actions.routes.js)
-//  12. Khởi động server: Express + Socket.io + giao diện web   (trước đây: src/server.js)
+//  Mục lục (tìm nhanh bằng Ctrl+F gõ tên mục, vd "LUỒNG 3"):
+//   PHẦN A. NỀN TẢNG DÙNG CHUNG
+//     A1. Cấu hình (.env, thư viện)        A2. Bắt lỗi async của mọi API
+//     A3. Kết nối MySQL                     A4. Đăng nhập: JWT + requireAuth
+//     A5. Phân trang                        A6. Tìm theo thời gian
+//     A7. Kết nối MQTT (Mosquitto) + phân loại bản tin đến
+//   LUỒNG 0. Đăng ký / Đăng nhập                       POST /api/auth/...
+//   LUỒNG 1. Dữ liệu cảm biến -> 4 ô Dashboard         MQTT home/sensor/data, GET /api/sensors/latest
+//   LUỒNG 2 + 5. Biểu đồ Dashboard + trang Data Sensor  GET /api/sensors/search
+//   LUỒNG 3. Bật/tắt thiết bị                          POST /api/devices/:id/action, MQTT .../set, .../status
+//   LUỒNG 4. Trang Action History                      GET /api/actions
+//   LUỒNG 6. Trang Profile                             GET/PUT /api/users/me
+//   PHẦN Z. KHỞI ĐỘNG SERVER: Express + Socket.io + giao diện web (cổng 3000)
 // =====================================================================
 
 // =====================================================================
-// 1. CẤU HÌNH CHUNG — đọc file .env (phải chạy lệnh ở thư mục backend)
+// PHẦN A. NỀN TẢNG DÙNG CHUNG
 // =====================================================================
+
+// ---------- A1. Cấu hình — đọc file .env (phải chạy lệnh ở thư mục backend) ----------
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
@@ -35,14 +37,12 @@ const mqttLib = require('mqtt');
 
 const ACTION_TIMEOUT_MS = Number(process.env.ACTION_TIMEOUT_MS) || 5000;
 
-// =====================================================================
-// 2. BẮT LỖI ASYNC CỦA MỌI ROUTE
+// ---------- A2. Bắt lỗi async của mọi API ----------
 // Express 4 KHÔNG tự bắt lỗi xảy ra trong hàm async (vd: quên Start MySQL trong XAMPP)
 // -> request bị treo, web quay mãi, terminal in ra cả trang lỗi dài.
-// Đoạn này bọc mọi hàm xử lý của router: có lỗi thì chuyển vào middleware báo lỗi ở mục 12,
+// Đoạn này bọc mọi hàm xử lý của router: có lỗi thì chuyển vào middleware báo lỗi ở PHẦN Z,
 // web nhận được câu báo lỗi dễ hiểu ngay lập tức.
-// Phải chạy TRƯỚC khi tạo các router ở mục 7 → 11.
-// =====================================================================
+// Phải chạy TRƯỚC khi tạo các router ở các LUỒNG bên dưới.
 function wrap(fn) {
   // Bỏ qua: không phải hàm, middleware báo lỗi (4 tham số), router con (có .stack)
   if (typeof fn !== 'function' || fn.length === 4 || fn.stack) return fn;
@@ -63,9 +63,7 @@ for (const method of ['get', 'post', 'put', 'patch', 'delete', 'use']) {
   };
 }
 
-// =====================================================================
-// 3. KẾT NỐI MYSQL (XAMPP)
-// =====================================================================
+// ---------- A3. Kết nối MySQL (XAMPP) ----------
 const pool = mysql.createPool({
   host: process.env.DB_HOST || 'localhost',
   port: process.env.DB_PORT || 3306,
@@ -77,9 +75,7 @@ const pool = mysql.createPool({
   dateStrings: true,
 });
 
-// =====================================================================
-// 4. JWT + KIỂM TRA ĐĂNG NHẬP
-// =====================================================================
+// ---------- A4. Đăng nhập: JWT + kiểm tra token (requireAuth) ----------
 const SECRET = process.env.JWT_SECRET || 'dev_secret_change_me';
 const EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
 
@@ -108,12 +104,10 @@ function requireAuth(req, res, next) {
   }
 }
 
-// =====================================================================
-// 5. PHÂN TRANG
+// ---------- A5. Phân trang ----------
 // ?page=2&limit=10  ->  { page: 2, limit: 10, offset: 10 }
 //   - offset = số bản ghi bỏ qua = (page - 1) * limit   (trang 2, 10 dòng/trang -> bỏ 10 dòng đầu)
 //   - Không gửi page -> trả null: API trả về kiểu cũ (mảng), Dashboard vẫn dùng được
-// =====================================================================
 const LIMITS = [10, 20, 50, 100];
 
 function getPaging(query) {
@@ -124,9 +118,22 @@ function getPaging(query) {
   return { page, limit, offset: (page - 1) * limit };
 }
 
-// =====================================================================
-// 6. MQTT — nhận dữ liệu từ board, gửi lệnh bật/tắt xuống board
-// =====================================================================
+// ---------- A6. Tìm theo thời gian ----------
+// Tìm theo thời gian: dạng năm/tháng/ngày giờ:phút:giây, vd "2026/10/28 22:41:18" (dấu - cũng được).
+// Được bỏ bớt phần cuối: "2026/10/28" (cả ngày), "2026/10/28 22:41" (cả phút đó)...
+// Dùng chung cho Data Sensor (luồng 2 + 5) và Action History (luồng 4).
+const TIME_PATTERN = /^\d{4}(-\d{2}(-\d{2}( \d{2}(:\d{2}(:\d{2})?)?)?)?)?$/;
+const TIME_ERROR = 'Thời gian phải nhập dạng năm/tháng/ngày giờ:phút:giây, vd: 2026/10/28 22:41:18';
+
+// Trả về { sql, params } để ghép vào WHERE/HAVING, hoặc null nếu nhập sai dạng
+function timeCondition(column, text) {
+  const q = String(text).trim().replace(/\//g, '-');   // 2026/10/28 -> 2026-10-28 (dạng MySQL)
+  if (!TIME_PATTERN.test(q)) return null;
+  return { sql: `DATE_FORMAT(${column}, '%Y-%m-%d %H:%i:%s') LIKE ?`, params: [`${q}%`] };
+}
+
+// ---------- A7. Kết nối MQTT (Mosquitto) + phân loại bản tin đến ----------
+// Bản tin đến được chuyển cho: handleSensorData (LUỒNG 1), handleDeviceStatus / handleDeviceError (LUỒNG 3)
 // Broker Mosquitto chạy trên laptop (giống Bài 2): cổng 1999, bắt buộc user/password
 const BROKER_URL = process.env.MQTT_BROKER_URL || 'mqtt://localhost:1999';
 const MQTT_USERNAME = process.env.MQTT_USERNAME || '';
@@ -200,109 +207,9 @@ function initMqtt(io) {
   return { publishDeviceCommand, isConnected, simulateDeviceStatus };
 }
 
-async function handleDeviceStatus(topic, payload, io) {
-  const deviceId = Number(topic.match(/^home\/device\/(\d+)\/status$/)[1]);
-  const state = (payload.state || '').toUpperCase() === 'ON' ? 'ON' : 'OFF';
-
-  await pool.query('UPDATE `Device` SET current_state = ? WHERE id = ?', [state, deviceId]);
-
-  // Cập nhật bản ghi ActionHistory đang pending gần nhất của thiết bị này -> success
-  const [rows] = await pool.query(
-    `SELECT id FROM ActionHistory WHERE device_id = ? AND status = 'pending' ORDER BY triggered_at DESC LIMIT 1`,
-    [deviceId]
-  );
-  if (rows.length) {
-    await pool.query(
-      `UPDATE ActionHistory SET status = 'success', responded_at = NOW() WHERE id = ?`,
-      [rows[0].id]
-    );
-    io?.emit('action:update', { action_id: rows[0].id, device_id: deviceId, status: 'success' });
-  }
-
-  console.log(`[MQTT] Device #${deviceId} -> ${state} (đã đồng bộ DB)`);
-  io?.emit('device:update', { device_id: deviceId, state });
-}
-
-/**
- * Board báo lỗi (Bài 2): home/device/error  {"error":"Thiet bi khong ton tai!","topic":"home/device/4/set"}
- * -> nếu lỗi thuộc 1 thiết bị đang có lệnh pending thì chốt lệnh đó = 'failed' và báo xuống Frontend.
- */
-async function handleDeviceError(payload, io) {
-  const message = payload.error || 'Thiết bị báo lỗi không rõ nguyên nhân';
-  const match = String(payload.topic || '').match(/^home\/device\/(\d+)\/set$/);
-  console.log(`[MQTT] Board báo lỗi: ${message} (topic lệnh: ${payload.topic || '?'})`);
-
-  if (!match) {
-    io?.emit('device:error', { message, topic: payload.topic });
-    return;
-  }
-
-  const deviceId = Number(match[1]);
-  const [rows] = await pool.query(
-    `SELECT id FROM ActionHistory WHERE device_id = ? AND status = 'pending' ORDER BY triggered_at DESC LIMIT 1`,
-    [deviceId]
-  );
-  if (rows.length) {
-    await pool.query(`UPDATE ActionHistory SET status = 'failed', responded_at = NOW() WHERE id = ?`, [rows[0].id]);
-    io?.emit('action:update', { action_id: rows[0].id, device_id: deviceId, status: 'failed', message });
-  } else {
-    io?.emit('device:error', { device_id: deviceId, message, topic: payload.topic });
-  }
-}
-
-// Bản tin cảm biến gộp: home/sensor/data  {"temperature":30.5,"humidity":62.0,"light":180}
-// -> tách thành 3 dòng DataSensor theo sensor_id (khớp dữ liệu seed trong schema.sql),
-//    rồi Backend tự sinh thêm 1 số ngẫu nhiên 0..100 cho cảm biến thứ 4 (sensor_id 4).
-const SENSOR_FIELDS = [
-  { key: 'temperature', sensorId: 1, type: 'temperature',     unit: '°C' },
-  { key: 'humidity',    sensorId: 2, type: 'humidity',        unit: '%' },
-  { key: 'light',       sensorId: 3, type: 'light_intensity', unit: 'lux' },
-];
-
-async function handleSensorData(payload, io) {
-  // Ô nào board không gửi (cảm biến đọc lỗi / BMP280 không có độ ẩm) thì bỏ qua
-  const readings = SENSOR_FIELDS
-    .map((f) => ({ ...f, value: Number(payload[f.key]) }))
-    .filter((f) => payload[f.key] !== undefined && !Number.isNaN(f.value));
-  if (!readings.length) return;
-
-  // Cảm biến thứ 4 "Ngẫu nhiên": không có phần cứng, Backend tự sinh số nguyên 0..100 mỗi lần board gửi dữ liệu
-  readings.push({ key: 'random', sensorId: 4, type: 'random', unit: '', value: Math.floor(Math.random() * 101) });
-
-  // Ghi cả 4 số đo bằng 1 câu INSERT -> cùng 1 thời điểm recorded_at,
-  // nhờ vậy trang Data Sensor gộp được thành 1 dòng: thời gian | nhiệt độ | độ ẩm | ánh sáng | ngẫu nhiên
-  await pool.query(
-    `INSERT INTO DataSensor (sensor_id, value) VALUES ${readings.map(() => '(?, ?)').join(', ')}`,
-    readings.flatMap((f) => [f.sensorId, f.value])
-  );
-
-  for (const f of readings) {
-    io?.emit('sensor:update', { sensor_id: f.sensorId, type: f.type, value: f.value, unit: f.unit, recorded_at: new Date().toISOString() });
-  }
-}
-
-/**
- * LUỒNG GIẢ LẬP (chạy bằng `node server.js --demo`): không cần board, coi như phần cứng đã bật/tắt xong
- * và gửi lại trạng thái -> đi qua đúng hàm xử lý status như khi có board thật
- * (cập nhật Device, ActionHistory = success, đẩy realtime xuống web).
- */
-async function simulateDeviceStatus(deviceId, action) {
-  console.log(`[DEMO] Giả lập thiết bị #${deviceId} phản hồi: ${action}`);
-  await handleDeviceStatus(`home/device/${deviceId}/status`, { device_id: deviceId, state: action }, ioRef);
-}
-
 /** Backend có đang kết nối Broker không (route dùng để từ chối lệnh ngay nếu Broker tắt) */
 function isConnected() {
   return Boolean(client && client.connected);
-}
-
-/** Publish lệnh điều khiển xuống phần cứng qua MQTT (dùng bởi API /api/devices) */
-function publishDeviceCommand(deviceId, action) {
-  if (!client) throw new Error('MQTT client chưa được khởi tạo');
-  const topic = `home/device/${deviceId}/set`;
-  const payload = JSON.stringify({ action });
-  client.publish(topic, payload);
-  console.log(`[MQTT] Publish ${topic} -> ${payload}`);
 }
 
 function safeJsonParse(str) {
@@ -310,7 +217,8 @@ function safeJsonParse(str) {
 }
 
 // =====================================================================
-// 7. API /api/auth — Đăng ký, Đăng nhập
+// LUỒNG 0. ĐĂNG KÝ / ĐĂNG NHẬP
+// Web (Login.jsx) -> POST /api/auth/login -> kiểm tra bcrypt -> trả JWT
 // =====================================================================
 const authRouter = express.Router();
 
@@ -361,168 +269,64 @@ authRouter.post('/login', async (req, res) => {
 });
 
 // =====================================================================
-// 8. API /api/users — Thông tin tài khoản (trang Profile)
+// LUỒNG 1. DỮ LIỆU CẢM BIẾN -> 4 Ô TRÊN DASHBOARD
+// Board publish home/sensor/data -> handleSensorData: lưu MySQL + phát "sensor:update"
+// Web mở trang lần đầu -> GET /api/sensors/latest
+// ("sensor:update" cũng làm biểu đồ và trang Data Sensor tự tải lại — LUỒNG 2 + 5)
 // =====================================================================
-const usersRouter = express.Router();
-usersRouter.use(requireAuth);
 
-// GET /api/users/me
-usersRouter.get('/me', async (req, res) => {
-  const [rows] = await pool.query(
-    'SELECT id, full_name, email, role, created_at FROM `User` WHERE id = ?',
-    [req.user.id]
-  );
-  if (!rows.length) return res.status(404).json({ message: 'Không tìm thấy user' });
-  res.json(rows[0]);
-});
+// ----- [MQTT vào] Board gửi số đo -----
+// Bản tin cảm biến gộp: home/sensor/data  {"temperature":30.5,"humidity":62.0,"light":180}
+// -> tách thành 3 dòng DataSensor theo sensor_id (khớp dữ liệu seed trong schema.sql),
+//    rồi Backend tự sinh thêm 1 số ngẫu nhiên 0..100 cho cảm biến thứ 4 (sensor_id 4).
+const SENSOR_FIELDS = [
+  { key: 'temperature', sensorId: 1, type: 'temperature',     unit: '°C' },
+  { key: 'humidity',    sensorId: 2, type: 'humidity',        unit: '%' },
+  { key: 'light',       sensorId: 3, type: 'light_intensity', unit: 'lux' },
+];
 
-// PUT /api/users/me
-usersRouter.put('/me', async (req, res) => {
-  const { full_name, old_password, new_password } = req.body;
+async function handleSensorData(payload, io) {
+  // Ô nào board không gửi (cảm biến đọc lỗi / BMP280 không có độ ẩm) thì bỏ qua
+  const readings = SENSOR_FIELDS
+    .map((f) => ({ ...f, value: Number(payload[f.key]) }))
+    .filter((f) => payload[f.key] !== undefined && !Number.isNaN(f.value));
+  if (!readings.length) return;
 
-  if (full_name) {
-    await pool.query('UPDATE `User` SET full_name = ? WHERE id = ?', [full_name, req.user.id]);
-  }
+  // Cảm biến thứ 4 "Ngẫu nhiên": không có phần cứng, Backend tự sinh số nguyên 0..100 mỗi lần board gửi dữ liệu
+  readings.push({ key: 'random', sensorId: 4, type: 'random', unit: '', value: Math.floor(Math.random() * 101) });
 
-  if (old_password && new_password) {
-    const [rows] = await pool.query('SELECT password_hash FROM `User` WHERE id = ?', [req.user.id]);
-    const match = await bcrypt.compare(old_password, rows[0].password_hash);
-    if (!match) return res.status(400).json({ message: 'Mật khẩu cũ không đúng' });
-
-    const newHash = await bcrypt.hash(new_password, 10);
-    await pool.query('UPDATE `User` SET password_hash = ? WHERE id = ?', [newHash, req.user.id]);
-  }
-
-  res.json({ message: 'Cập nhật thành công' });
-});
-
-// =====================================================================
-// 9. API /api/devices — Danh sách thiết bị, thêm thiết bị, Bật/Tắt
-// =====================================================================
-const devicesRouter = express.Router();
-devicesRouter.use(requireAuth);
-
-// GET /api/devices
-devicesRouter.get('/', async (req, res) => {
-  const [rows] = await pool.query(
-    'SELECT id, name, device_type, location, current_state, created_at, updated_at FROM `Device` ORDER BY id'
-  );
-  res.json(rows);
-});
-
-// POST /api/devices
-devicesRouter.post('/', async (req, res) => {
-  const { name, device_type, location } = req.body;
-  if (!name || !device_type) {
-    return res.status(400).json({ message: 'Thiếu name hoặc device_type' });
-  }
-
-  const [result] = await pool.query(
-    'INSERT INTO `Device` (name, device_type, location, mqtt_topic_control, mqtt_topic_status, user_id) VALUES (?, ?, ?, ?, ?, ?)',
-    [name, device_type, location || null, 'placeholder/set', 'placeholder/status', req.user.id]
-  );
-  const id = result.insertId;
+  // Ghi cả 4 số đo bằng 1 câu INSERT -> cùng 1 thời điểm recorded_at,
+  // nhờ vậy trang Data Sensor gộp được thành 1 dòng: thời gian | nhiệt độ | độ ẩm | ánh sáng | ngẫu nhiên
   await pool.query(
-    'UPDATE `Device` SET mqtt_topic_control = ?, mqtt_topic_status = ? WHERE id = ?',
-    [`home/device/${id}/set`, `home/device/${id}/status`, id]
+    `INSERT INTO DataSensor (sensor_id, value) VALUES ${readings.map(() => '(?, ?)').join(', ')}`,
+    readings.flatMap((f) => [f.sensorId, f.value])
   );
 
-  res.status(201).json({ id, name, device_type, location });
-});
-
-// POST /api/devices/:id/action  -> Bật/Tắt thiết bị (UC03)
-devicesRouter.post('/:id/action', async (req, res) => {
-  const deviceId = Number(req.params.id);
-  const action = (req.body.action || '').toUpperCase();
-
-  if (!['ON', 'OFF'].includes(action)) {
-    return res.status(400).json({ message: 'action phải là "ON" hoặc "OFF"' });
+  for (const f of readings) {
+    io?.emit('sensor:update', { sensor_id: f.sensorId, type: f.type, value: f.value, unit: f.unit, recorded_at: new Date().toISOString() });
   }
+}
 
-  const [deviceRows] = await pool.query('SELECT id FROM `Device` WHERE id = ?', [deviceId]);
-  if (!deviceRows.length) {
-    return res.status(404).json({ message: 'Không tìm thấy thiết bị' });
-  }
-
-  const { mqtt } = req.app.locals;
-  const demo = req.app.locals.demo;   // true khi chạy `node server.js --demo` (luồng giả lập, không cần board)
-
-  // Broker đang tắt thì báo lỗi ngay, không ghi lệnh "treo" vào lịch sử (chế độ demo thì bỏ qua)
-  if (!demo && !mqtt.isConnected()) {
-    return res.status(503).json({ message: 'Backend chưa kết nối được MQTT Broker (Mosquitto đã chạy chưa?)' });
-  }
-
-  const [result] = await pool.query(
-    "INSERT INTO ActionHistory (device_id, user_id, action, status) VALUES (?, ?, ?, 'pending')",
-    [deviceId, req.user.id, action]
-  );
-  const actionId = result.insertId;
-
-  // Publish lệnh xuống MQTT -> phần cứng (Terminal 1 mô phỏng hoặc ESP thật)
-  if (mqtt.isConnected()) mqtt.publishDeviceCommand(deviceId, action);
-
-  // LUỒNG GIẢ LẬP: sau 0.5 giây coi như thiết bị đã phản hồi thành công (không cần đếm giờ timeout)
-  if (demo) {
-    setTimeout(() => {
-      mqtt.simulateDeviceStatus(deviceId, action).catch((err) => console.error('[DEMO] Lỗi:', err.code || err.message));
-    }, 500);
-    return res.status(202).json({ action_id: actionId, status: 'pending' });
-  }
-
-  // Nếu sau ACTION_TIMEOUT_MS không nhận được phản hồi status -> đánh dấu timeout
-  setTimeout(async () => {
-    const [rows] = await pool.query('SELECT status FROM ActionHistory WHERE id = ?', [actionId]);
-    if (rows.length && rows[0].status === 'pending') {
-      await pool.query("UPDATE ActionHistory SET status = 'timeout' WHERE id = ?", [actionId]);
-      req.app.locals.io.emit('action:update', { action_id: actionId, device_id: deviceId, status: 'timeout' });
-      console.log(`[ACTION] #${actionId} timeout - thiết bị #${deviceId} không phản hồi`);
-    }
-  }, ACTION_TIMEOUT_MS);
-
-  res.status(202).json({ action_id: actionId, status: 'pending' });
-});
-
-// =====================================================================
-// 10. API /api/sensors — Dữ liệu cảm biến (Dashboard, Data Sensor)
-// =====================================================================
+// ----- [API] Nhóm /api/sensors (dùng cho LUỒNG 1 và LUỒNG 2 + 5) -----
 const sensorsRouter = express.Router();
 sensorsRouter.use(requireAuth);
 
-// Tìm theo thời gian: dạng năm/tháng/ngày giờ:phút:giây, vd "2026/10/28 22:41:18" (dấu - cũng được).
-// Được bỏ bớt phần cuối: "2026/10/28" (cả ngày), "2026/10/28 22:41" (cả phút đó)...
-// (dùng chung cho cả mục 11 - Action History)
-const TIME_PATTERN = /^\d{4}(-\d{2}(-\d{2}( \d{2}(:\d{2}(:\d{2})?)?)?)?)?$/;
-const TIME_ERROR = 'Thời gian phải nhập dạng năm/tháng/ngày giờ:phút:giây, vd: 2026/10/28 22:41:18';
-
-// Trả về { sql, params } để ghép vào WHERE/HAVING, hoặc null nếu nhập sai dạng
-function timeCondition(column, text) {
-  const q = String(text).trim().replace(/\//g, '-');   // 2026/10/28 -> 2026-10-28 (dạng MySQL)
-  if (!TIME_PATTERN.test(q)) return null;
-  return { sql: `DATE_FORMAT(${column}, '%Y-%m-%d %H:%i:%s') LIKE ?`, params: [`${q}%`] };
-}
-
-// GET /api/sensors?sensor_id=&from=&to=   (API theo thiết kế Bài 1, Dashboard dùng để vẽ biểu đồ)
-sensorsRouter.get('/', async (req, res) => {
-  const { sensor_id, from, to } = req.query;
-  const conditions = [];
-  const params = [];
-
-  if (sensor_id) { conditions.push('ds.sensor_id = ?'); params.push(sensor_id); }
-  if (from) { conditions.push('ds.recorded_at >= ?'); params.push(from); }
-  if (to) { conditions.push('ds.recorded_at <= ?'); params.push(to); }
-
-  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-
-  const [rows] = await pool.query(
-    `SELECT ds.id, ds.sensor_id, s.sensor_type, ds.value, s.unit, ds.recorded_at
-     FROM DataSensor ds JOIN Sensor s ON s.id = ds.sensor_id
-     ${where}
-     ORDER BY ds.recorded_at DESC
-     LIMIT 500`,
-    params
-  );
+// GET /api/sensors/latest
+sensorsRouter.get('/latest', async (req, res) => {
+  const [rows] = await pool.query(`
+    SELECT ds.sensor_id, s.sensor_type, ds.value, s.unit, ds.recorded_at
+    FROM DataSensor ds
+    JOIN Sensor s ON s.id = ds.sensor_id
+    WHERE ds.id IN (SELECT MAX(id) FROM DataSensor GROUP BY sensor_id)
+  `);
   res.json(rows);
 });
+
+// =====================================================================
+// LUỒNG 2 + 5. BIỂU ĐỒ DASHBOARD + TRANG DATA SENSOR
+// Biểu đồ:     GET /api/sensors/search          (không page -> 200 lần đo mới nhất)
+// Data Sensor: GET /api/sensors/search?field=&q=&page=&limit=   (tìm kiếm + phân trang)
+// =====================================================================
 
 // GET /api/sensors/search?field=temperature|humidity|light|random|time&q=giá_trị   (trang Data Sensor)
 // Gộp 3 số đo cùng 1 lần gửi của board thành 1 dòng: thời gian | nhiệt độ | độ ẩm | ánh sáng
@@ -584,19 +388,198 @@ sensorsRouter.get('/search', async (req, res) => {
   res.json({ data: rows, total: Number(total), page: paging.page, limit: paging.limit });
 });
 
-// GET /api/sensors/latest
-sensorsRouter.get('/latest', async (req, res) => {
-  const [rows] = await pool.query(`
-    SELECT ds.sensor_id, s.sensor_type, ds.value, s.unit, ds.recorded_at
-    FROM DataSensor ds
-    JOIN Sensor s ON s.id = ds.sensor_id
-    WHERE ds.id IN (SELECT MAX(id) FROM DataSensor GROUP BY sensor_id)
-  `);
+// GET /api/sensors?sensor_id=&from=&to=   (API theo thiết kế Bài 1, Dashboard dùng để vẽ biểu đồ)
+sensorsRouter.get('/', async (req, res) => {
+  const { sensor_id, from, to } = req.query;
+  const conditions = [];
+  const params = [];
+
+  if (sensor_id) { conditions.push('ds.sensor_id = ?'); params.push(sensor_id); }
+  if (from) { conditions.push('ds.recorded_at >= ?'); params.push(from); }
+  if (to) { conditions.push('ds.recorded_at <= ?'); params.push(to); }
+
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+
+  const [rows] = await pool.query(
+    `SELECT ds.id, ds.sensor_id, s.sensor_type, ds.value, s.unit, ds.recorded_at
+     FROM DataSensor ds JOIN Sensor s ON s.id = ds.sensor_id
+     ${where}
+     ORDER BY ds.recorded_at DESC
+     LIMIT 500`,
+    params
+  );
   res.json(rows);
 });
 
 // =====================================================================
-// 11. API /api/actions — Lịch sử bật/tắt (trang Action History)
+// LUỒNG 3. BẬT/TẮT THIẾT BỊ
+// Bước 1  Web: POST /api/devices/:id/action  -> ghi ActionHistory 'pending'
+// Bước 2  Backend publish home/device/{id}/set  -> board bật/tắt LED
+// Bước 3  Board publish home/device/{id}/status -> handleDeviceStatus: chốt 'success' + phát "device:update"
+// Lỗi:    quá 5 giây -> 'timeout' | board báo lỗi -> handleDeviceError: 'failed'
+// =====================================================================
+
+// ----- [API] Nhóm /api/devices -----
+const devicesRouter = express.Router();
+devicesRouter.use(requireAuth);
+
+// GET /api/devices
+devicesRouter.get('/', async (req, res) => {
+  const [rows] = await pool.query(
+    'SELECT id, name, device_type, location, current_state, created_at, updated_at FROM `Device` ORDER BY id'
+  );
+  res.json(rows);
+});
+
+// POST /api/devices
+devicesRouter.post('/', async (req, res) => {
+  const { name, device_type, location } = req.body;
+  if (!name || !device_type) {
+    return res.status(400).json({ message: 'Thiếu name hoặc device_type' });
+  }
+
+  const [result] = await pool.query(
+    'INSERT INTO `Device` (name, device_type, location, mqtt_topic_control, mqtt_topic_status, user_id) VALUES (?, ?, ?, ?, ?, ?)',
+    [name, device_type, location || null, 'placeholder/set', 'placeholder/status', req.user.id]
+  );
+  const id = result.insertId;
+  await pool.query(
+    'UPDATE `Device` SET mqtt_topic_control = ?, mqtt_topic_status = ? WHERE id = ?',
+    [`home/device/${id}/set`, `home/device/${id}/status`, id]
+  );
+
+  res.status(201).json({ id, name, device_type, location });
+});
+
+// ----- Bước 1: nhận lệnh từ web -----
+// POST /api/devices/:id/action  -> Bật/Tắt thiết bị (UC03)
+devicesRouter.post('/:id/action', async (req, res) => {
+  const deviceId = Number(req.params.id);
+  const action = (req.body.action || '').toUpperCase();
+
+  if (!['ON', 'OFF'].includes(action)) {
+    return res.status(400).json({ message: 'action phải là "ON" hoặc "OFF"' });
+  }
+
+  const [deviceRows] = await pool.query('SELECT id FROM `Device` WHERE id = ?', [deviceId]);
+  if (!deviceRows.length) {
+    return res.status(404).json({ message: 'Không tìm thấy thiết bị' });
+  }
+
+  const { mqtt } = req.app.locals;
+  const demo = req.app.locals.demo;   // true khi chạy `node server.js --demo` (luồng giả lập, không cần board)
+
+  // Broker đang tắt thì báo lỗi ngay, không ghi lệnh "treo" vào lịch sử (chế độ demo thì bỏ qua)
+  if (!demo && !mqtt.isConnected()) {
+    return res.status(503).json({ message: 'Backend chưa kết nối được MQTT Broker (Mosquitto đã chạy chưa?)' });
+  }
+
+  const [result] = await pool.query(
+    "INSERT INTO ActionHistory (device_id, user_id, action, status) VALUES (?, ?, ?, 'pending')",
+    [deviceId, req.user.id, action]
+  );
+  const actionId = result.insertId;
+
+  // Publish lệnh xuống MQTT -> phần cứng (Terminal 1 mô phỏng hoặc ESP thật)
+  if (mqtt.isConnected()) mqtt.publishDeviceCommand(deviceId, action);
+
+  // LUỒNG GIẢ LẬP: sau 0.5 giây coi như thiết bị đã phản hồi thành công (không cần đếm giờ timeout)
+  if (demo) {
+    setTimeout(() => {
+      mqtt.simulateDeviceStatus(deviceId, action).catch((err) => console.error('[DEMO] Lỗi:', err.code || err.message));
+    }, 500);
+    return res.status(202).json({ action_id: actionId, status: 'pending' });
+  }
+
+  // Nếu sau ACTION_TIMEOUT_MS không nhận được phản hồi status -> đánh dấu timeout
+  setTimeout(async () => {
+    const [rows] = await pool.query('SELECT status FROM ActionHistory WHERE id = ?', [actionId]);
+    if (rows.length && rows[0].status === 'pending') {
+      await pool.query("UPDATE ActionHistory SET status = 'timeout' WHERE id = ?", [actionId]);
+      req.app.locals.io.emit('action:update', { action_id: actionId, device_id: deviceId, status: 'timeout' });
+      console.log(`[ACTION] #${actionId} timeout - thiết bị #${deviceId} không phản hồi`);
+    }
+  }, ACTION_TIMEOUT_MS);
+
+  res.status(202).json({ action_id: actionId, status: 'pending' });
+});
+
+// ----- Bước 2: [MQTT ra] gửi lệnh xuống board -----
+/** Publish lệnh điều khiển xuống phần cứng qua MQTT (dùng bởi API /api/devices) */
+function publishDeviceCommand(deviceId, action) {
+  if (!client) throw new Error('MQTT client chưa được khởi tạo');
+  const topic = `home/device/${deviceId}/set`;
+  const payload = JSON.stringify({ action });
+  client.publish(topic, payload);
+  console.log(`[MQTT] Publish ${topic} -> ${payload}`);
+}
+
+// ----- Bước 3: [MQTT vào] board xác nhận trạng thái -----
+async function handleDeviceStatus(topic, payload, io) {
+  const deviceId = Number(topic.match(/^home\/device\/(\d+)\/status$/)[1]);
+  const state = (payload.state || '').toUpperCase() === 'ON' ? 'ON' : 'OFF';
+
+  await pool.query('UPDATE `Device` SET current_state = ? WHERE id = ?', [state, deviceId]);
+
+  // Cập nhật bản ghi ActionHistory đang pending gần nhất của thiết bị này -> success
+  const [rows] = await pool.query(
+    `SELECT id FROM ActionHistory WHERE device_id = ? AND status = 'pending' ORDER BY triggered_at DESC LIMIT 1`,
+    [deviceId]
+  );
+  if (rows.length) {
+    await pool.query(
+      `UPDATE ActionHistory SET status = 'success', responded_at = NOW() WHERE id = ?`,
+      [rows[0].id]
+    );
+    io?.emit('action:update', { action_id: rows[0].id, device_id: deviceId, status: 'success' });
+  }
+
+  console.log(`[MQTT] Device #${deviceId} -> ${state} (đã đồng bộ DB)`);
+  io?.emit('device:update', { device_id: deviceId, state });
+}
+
+// ----- Lỗi: [MQTT vào] board báo lỗi -----
+/**
+ * Board báo lỗi (Bài 2): home/device/error  {"error":"Thiet bi khong ton tai!","topic":"home/device/4/set"}
+ * -> nếu lỗi thuộc 1 thiết bị đang có lệnh pending thì chốt lệnh đó = 'failed' và báo xuống Frontend.
+ */
+async function handleDeviceError(payload, io) {
+  const message = payload.error || 'Thiết bị báo lỗi không rõ nguyên nhân';
+  const match = String(payload.topic || '').match(/^home\/device\/(\d+)\/set$/);
+  console.log(`[MQTT] Board báo lỗi: ${message} (topic lệnh: ${payload.topic || '?'})`);
+
+  if (!match) {
+    io?.emit('device:error', { message, topic: payload.topic });
+    return;
+  }
+
+  const deviceId = Number(match[1]);
+  const [rows] = await pool.query(
+    `SELECT id FROM ActionHistory WHERE device_id = ? AND status = 'pending' ORDER BY triggered_at DESC LIMIT 1`,
+    [deviceId]
+  );
+  if (rows.length) {
+    await pool.query(`UPDATE ActionHistory SET status = 'failed', responded_at = NOW() WHERE id = ?`, [rows[0].id]);
+    io?.emit('action:update', { action_id: rows[0].id, device_id: deviceId, status: 'failed', message });
+  } else {
+    io?.emit('device:error', { device_id: deviceId, message, topic: payload.topic });
+  }
+}
+
+// ----- Chế độ giả lập (node server.js --demo) -----
+/**
+ * LUỒNG GIẢ LẬP (chạy bằng `node server.js --demo`): không cần board, coi như phần cứng đã bật/tắt xong
+ * và gửi lại trạng thái -> đi qua đúng hàm xử lý status như khi có board thật
+ * (cập nhật Device, ActionHistory = success, đẩy realtime xuống web).
+ */
+async function simulateDeviceStatus(deviceId, action) {
+  console.log(`[DEMO] Giả lập thiết bị #${deviceId} phản hồi: ${action}`);
+  await handleDeviceStatus(`home/device/${deviceId}/status`, { device_id: deviceId, state: action }, ioRef);
+}
+
+// =====================================================================
+// LUỒNG 4. TRANG ACTION HISTORY
+// GET /api/actions?device_id=&action=&status=&q=&page=&limit=
 // =====================================================================
 const actionsRouter = express.Router();
 actionsRouter.use(requireAuth);
@@ -651,7 +634,44 @@ actionsRouter.get('/', async (req, res) => {
 });
 
 // =====================================================================
-// 12. KHỞI ĐỘNG SERVER: Express + Socket.io + giao diện web (cổng 3000)
+// LUỒNG 6. TRANG PROFILE
+// GET /api/users/me (xem)  |  PUT /api/users/me (sửa tên, đổi mật khẩu)
+// =====================================================================
+const usersRouter = express.Router();
+usersRouter.use(requireAuth);
+
+// GET /api/users/me
+usersRouter.get('/me', async (req, res) => {
+  const [rows] = await pool.query(
+    'SELECT id, full_name, email, role, created_at FROM `User` WHERE id = ?',
+    [req.user.id]
+  );
+  if (!rows.length) return res.status(404).json({ message: 'Không tìm thấy user' });
+  res.json(rows[0]);
+});
+
+// PUT /api/users/me
+usersRouter.put('/me', async (req, res) => {
+  const { full_name, old_password, new_password } = req.body;
+
+  if (full_name) {
+    await pool.query('UPDATE `User` SET full_name = ? WHERE id = ?', [full_name, req.user.id]);
+  }
+
+  if (old_password && new_password) {
+    const [rows] = await pool.query('SELECT password_hash FROM `User` WHERE id = ?', [req.user.id]);
+    const match = await bcrypt.compare(old_password, rows[0].password_hash);
+    if (!match) return res.status(400).json({ message: 'Mật khẩu cũ không đúng' });
+
+    const newHash = await bcrypt.hash(new_password, 10);
+    await pool.query('UPDATE `User` SET password_hash = ? WHERE id = ?', [newHash, req.user.id]);
+  }
+
+  res.json({ message: 'Cập nhật thành công' });
+});
+
+// =====================================================================
+// PHẦN Z. KHỞI ĐỘNG SERVER: Express + Socket.io + giao diện web (cổng 3000)
 // =====================================================================
 const app = express();
 const server = http.createServer(app);
@@ -682,7 +702,7 @@ if (HAS_WEB) {
   app.get('/', (req, res) => res.send('Chưa có giao diện web. Chạy: cd frontend rồi npm run build, sau đó khởi động lại Backend.'));
 }
 
-// Middleware báo lỗi: mọi lỗi của các route đều đi vào đây (nhờ mục 2)
+// Middleware báo lỗi: mọi lỗi của các route đều đi vào đây (nhờ A2)
 const DB_ERRORS = ['ECONNREFUSED', 'ER_ACCESS_DENIED_ERROR', 'ER_BAD_DB_ERROR', 'ER_NO_SUCH_TABLE', 'PROTOCOL_CONNECTION_LOST'];
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
@@ -701,7 +721,7 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => console.log(`[SOCKET] Client ngắt kết nối: ${socket.id}`));
 });
 
-// app.locals để các API (mục 9) publish lệnh MQTT / emit socket
+// app.locals để các API (LUỒNG 3) publish lệnh MQTT / emit socket
 app.locals.io = io;
 app.locals.mqtt = initMqtt(io);
 // Chế độ demo: `node server.js --demo` -> bật/tắt thiết bị luôn thành công, không cần board và Broker
